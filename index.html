@@ -99,7 +99,12 @@
 
   /* Sign-in */
   .signin { max-width: 420px; margin: 12vh auto; text-align: center; }
-  .signin #gbtn { display: flex; justify-content: center; margin: 18px 0; }
+  .signin #gbtn { display: flex; justify-content: center; margin: 12px 0; }
+  .signin form { text-align: left; }
+  .or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 18px 0 6px; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .btn.block { width: 100%; justify-content: center; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 18px; letter-spacing: .05em; }
 
   /* Dialog, toast, busy bar */
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(520px, calc(100vw - 24px)); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
@@ -127,9 +132,38 @@
 <!-- ============ SIGN IN ============ -->
 <section id="signin" class="signin card hidden">
   <h2>Worker Registry</h2>
-  <p class="muted">Sign in with the Google account that the super admin registered for you.</p>
+  <p class="muted small">Log in with the user ID and password that you got from the super admin.</p>
+  <form id="pw-login" autocomplete="on">
+    <label for="li-user">User ID</label>
+    <input id="li-user" name="username" autocomplete="username" required maxlength="30" autocapitalize="none" spellcheck="false">
+    <label for="li-pass" style="margin-top:10px">Password</label>
+    <input id="li-pass" name="password" type="password" autocomplete="current-password" required maxlength="100">
+    <button class="btn block" type="submit" id="li-btn" style="margin-top:14px">Log in</button>
+  </form>
+  <div class="or">or</div>
   <div id="gbtn"></div>
   <p id="signin-msg" class="small" style="color: var(--bad)"></p>
+</section>
+
+<!-- ============ CHANGE PASSWORD ============ -->
+<section id="changepw" class="signin card hidden">
+  <h2>Set a new password</h2>
+  <p id="cp-sub" class="muted small">You must set your own password before you continue.</p>
+  <form id="cp-form" autocomplete="off">
+    <label for="cp-cur">Current password</label>
+    <input id="cp-cur" type="password" autocomplete="current-password" required maxlength="100">
+    <label for="cp-new" style="margin-top:10px">New password</label>
+    <input id="cp-new" type="password" autocomplete="new-password" required maxlength="100">
+    <label for="cp-new2" style="margin-top:10px">New password again</label>
+    <input id="cp-new2" type="password" autocomplete="new-password" required maxlength="100">
+    <p class="small muted">At least 10 characters, with letters and digits. Not one of your last 3 passwords. Not your user ID.</p>
+    <p id="cp-msg" class="small" style="color: var(--bad)"></p>
+    <div class="row-actions">
+      <button class="btn" type="submit" id="cp-btn">Save new password</button>
+      <button class="btn secondary hidden" type="button" id="cp-cancel">Cancel</button>
+      <button class="btn ghost" type="button" id="cp-logout">Log out</button>
+    </div>
+  </form>
 </section>
 
 <!-- ============ APP ============ -->
@@ -141,6 +175,7 @@
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
       <span id="bell-badge" class="badge hidden">0</span>
     </button>
+    <button id="chpw" class="btn ghost sm hidden">Change password</button>
     <button id="signout" class="btn secondary sm">Sign out</button>
     <div id="bell-panel" class="bell-panel hidden"></div>
   </header>
@@ -226,7 +261,7 @@
       <div class="card">
         <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Workers</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Password login</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
         </table></div>
       </div>
@@ -236,9 +271,9 @@
     <section id="view-supers" class="hidden">
       <div class="card">
         <div class="worker-head"><h2>Super admins</h2><button class="btn hidden" id="super-new">Add super admin</button></div>
-        <p class="muted small">Super admins sign in with their Google account. They see the same pages as you.</p>
+        <p class="muted small">Super admins sign in with their Google account, or with a user ID and password. They see the same pages as you.</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Google email</th><th>Added on</th></tr></thead>
+          <thead><tr><th>Name</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
           <tbody id="supers-body"></tbody>
         </table></div>
         <p id="supers-empty" class="muted hidden">No other super admins yet.</p>
@@ -256,7 +291,8 @@
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
-              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option></select></div>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
+              <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
         <div class="table-wrap"><table>
@@ -347,6 +383,7 @@ function wireAadhaarInput(input, hintEl) {
 }
 
 /* ---------- State ---------- */
+let authMode = null, lastActivity = Date.now(), idleTimer = null;
 let token = null, me = null, current = null, lastAadhaar = '', bellData = null, minesCache = [], bellTimer = null;
 
 /* ---------- UI helpers ---------- */
@@ -388,47 +425,115 @@ const ratingSelect = (name = 'rating', val = '') =>
 function jwtExp(t) {
   try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch (e) { return 0; }
 }
-async function api(action, payload = {}) {
-  if (!token || jwtExp(token) < Date.now() + 30000) { signOut('Your session has ended. Please sign in again.'); throw new Error('Please sign in again.'); }
+async function rawCall(body) {
   setBusy(true);
   try {
     let res;
     try {
       res = await fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, idToken: token }) });
+        body: JSON.stringify(body) });
     } catch (e) { throw new Error('No connection to the server. Check your internet and try again.'); }
-    const j = await res.json();
-    if (!j.ok) {
-      if (j.error.startsWith('SESSION_EXPIRED')) signOut('Your session has ended. Please sign in again.');
-      if (j.error.startsWith('NOT_ADMIN')) signOut(j.error.replace('NOT_ADMIN: ', ''));
-      throw new Error(j.error.replace(/^(SESSION_EXPIRED|NOT_ADMIN): /, ''));
-    }
-    return j.data;
+    return await res.json();
   } finally { setBusy(false); }
+}
+async function api(action, payload = {}) {
+  if (!token) { signOut('Please log in.'); throw new Error('Please log in.'); }
+  if (authMode === 'google' && jwtExp(token) < Date.now() + 30000) { signOut('Your session has ended. Please sign in again.'); throw new Error('Please sign in again.'); }
+  const auth = authMode === 'password' ? { sessionToken: token } : { idToken: token };
+  const j = await rawCall({ action, payload, ...auth });
+  if (!j.ok) {
+    if (j.error.startsWith('SESSION_EXPIRED')) signOut(j.error.replace('SESSION_EXPIRED: ', ''));
+    if (j.error.startsWith('NOT_ADMIN')) signOut(j.error.replace('NOT_ADMIN: ', ''));
+    if (j.error.startsWith('MUST_CHANGE')) showChangePw(true);
+    throw new Error(j.error.replace(/^(SESSION_EXPIRED|NOT_ADMIN|MUST_CHANGE): /, ''));
+  }
+  return j.data;
 }
 
 /* ---------- Sign in / out ---------- */
+// Start: works with or without the Google script.
+function bootstrap() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('auth') || 'null'); } catch (e) {}
+  if (saved && saved.mode === 'google' && jwtExp(saved.token) > Date.now() + 60000) signedIn(saved.token);
+  else if (saved && saved.mode === 'password' && saved.token) { authMode = 'password'; token = saved.token; enterApp(); }
+  else showSignIn('');
+}
 function initGoogle() {
-  google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: r => signedIn(r.credential), auto_select: true });
-  const saved = sessionStorage.getItem('idToken');
-  if (saved && jwtExp(saved) > Date.now() + 60000) signedIn(saved); else showSignIn('');
+  google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: r => signedIn(r.credential), auto_select: false });
+  if (!$('#signin').classList.contains('hidden')) {
+    google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill' });
+  }
 }
 function showSignIn(msg) {
   $('#app').classList.add('hidden');
+  $('#changepw').classList.add('hidden');
   $('#signin').classList.remove('hidden');
   $('#signin-msg').textContent = msg || '';
+  $('#li-pass').value = '';
   if (window.google && google.accounts) {
-    google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' });
+    google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill' });
   }
 }
 async function signedIn(credential) {
+  authMode = 'google';
   token = credential;
-  sessionStorage.setItem('idToken', token);
+  sessionStorage.setItem('auth', JSON.stringify({ mode: 'google', token }));
+  enterApp();
+}
+async function passwordLogin(ev) {
+  ev.preventDefault();
+  const btn = $('#li-btn'); btn.disabled = true; $('#signin-msg').textContent = '';
+  try {
+    const j = await rawCall({ action: 'login', payload: { userId: $('#li-user').value.trim(), password: $('#li-pass').value } });
+    if (!j.ok) throw new Error(j.error);
+    authMode = 'password'; token = j.data.sessionToken;
+    sessionStorage.setItem('auth', JSON.stringify({ mode: 'password', token }));
+    $('#li-pass').value = '';
+    if (j.data.mustChange) showChangePw(true); else enterApp();
+  } catch (e) { $('#signin-msg').textContent = e.message; $('#li-pass').value = ''; }
+  finally { btn.disabled = false; }
+}
+function showChangePw(forced) {
+  $('#app').classList.add('hidden');
+  $('#signin').classList.add('hidden');
+  $('#changepw').classList.remove('hidden');
+  $('#cp-form').reset();
+  $('#cp-msg').textContent = '';
+  $('#cp-sub').textContent = forced ? 'This is your first login, or your password was reset. Set your own password before you continue.'
+    : 'Change your password. Your other devices are logged out.';
+  $('#cp-cancel').classList.toggle('hidden', forced);
+  $('#cp-cur').focus();
+}
+async function submitChangePw(ev) {
+  ev.preventDefault();
+  const n1 = $('#cp-new').value, n2 = $('#cp-new2').value;
+  if (n1 !== n2) { $('#cp-msg').textContent = 'The two new passwords are not the same.'; return; }
+  const btn = $('#cp-btn'); btn.disabled = true;
+  try {
+    await api('changePassword', { current: $('#cp-cur').value, newPassword: n1 });
+    $('#changepw').classList.add('hidden');
+    toast('Password changed.');
+    enterApp();
+  } catch (e) { $('#cp-msg').textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function enterApp() {
   try {
     me = await api('me');
-  } catch (e) { if (token) showSignIn(e.message); return; }
+  } catch (e) { if (token && $('#changepw').classList.contains('hidden')) showSignIn(e.message); return; }
+  if (me.mustChange) { showChangePw(true); return; }
   $('#signin').classList.add('hidden');
+  $('#changepw').classList.add('hidden');
   $('#app').classList.remove('hidden');
+  $('#chpw').classList.toggle('hidden', me.authMode !== 'password');
+  lastActivity = Date.now();
+  clearInterval(idleTimer);
+  idleTimer = setInterval(() => {
+    if (me && Date.now() - lastActivity > me.idleMinutes * 60000) {
+      logOut('You were logged out after ' + me.idleMinutes + ' minutes with no activity.');
+    }
+  }, 20000);
   $('#who').textContent = me.factoryName + ' · ' + me.email;
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
@@ -439,12 +544,22 @@ async function signedIn(credential) {
   bellTimer = setInterval(() => { if (!document.hidden) refreshBell(); }, 120000);
 }
 function signOut(msg) {
-  token = null; me = null;
-  sessionStorage.removeItem('idToken');
+  token = null; me = null; authMode = null;
+  sessionStorage.removeItem('auth');
   clearInterval(bellTimer);
+  clearInterval(idleTimer);
   if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
   showSignIn(msg);
 }
+// User clicks "Sign out", or the idle limit passes: also end the session on the server.
+function logOut(msg) {
+  if (authMode === 'password' && token) {
+    rawCall({ action: 'logout', payload: {}, sessionToken: token }).catch(() => {});
+  }
+  signOut(msg);
+}
+['click', 'keydown', 'mousemove', 'touchstart', 'scroll'].forEach(ev =>
+  document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
 
 /* ---------- Search and worker page ---------- */
 async function searchAadhaar(n) {
@@ -724,10 +839,11 @@ function renderOwners() {
   $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
     <td><b>${esc(a.ownerName)}</b><br><span class="small muted">${esc(a.phone)}</span></td>
     <td>${esc(a.factoryName)}<br><span class="small muted">${esc(a.factoryAddress)}</span></td>
-    <td>${esc(a.email)}</td><td>${a.activeWorkers}</td>
+    <td>${esc(a.email)}</td><td>${loginCell(a.login)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
-    <td><button class="btn ghost sm" data-owner="${i}">Edit</button></td></tr>`).join('');
+    <td><button class="btn ghost sm" data-owner="${i}">Edit</button><button class="btn ghost sm" data-owner-login="${i}">Login</button></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
+  $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
 function ownerDialog(a) {
   const isNew = !a; a = a || { active: true };
@@ -758,9 +874,80 @@ function ownerDialog(a) {
 async function loadSupers() {
   try { renderSupers(await api('listSuperAdmins')); } catch (e) { toast(e.message, true); }
 }
+let supersCache = [];
 function renderSupers(list) {
-  $('#supers-body').innerHTML = list.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td><td>${fmtDate(a.addedAt)}</td></tr>`).join('');
+  supersCache = list;
+  $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td>
+    <td>${loginCell(a.login)}</td><td>${fmtDate(a.addedAt)}</td>
+    <td>${me.isOwner ? `<button class="btn ghost sm" data-super-login="${i}">Login</button>` : ''}</td></tr>`).join('');
   $('#supers-empty').classList.toggle('hidden', list.length > 0);
+  $$('[data-super-login]').forEach(b => b.onclick = () => loginDialog('super', supersCache[+b.dataset.superLogin]));
+}
+
+/* ---------- Password login management ---------- */
+function loginCell(l) {
+  if (!l || !l.userId) return '<span class="muted small">None</span>';
+  return `<b>${esc(l.userId)}</b>${l.locked ? ' <span class="pill bad">Locked</span>' : ''}${l.mustChange ? ' <span class="pill">New password pending</span>' : ''}
+    <br><span class="small muted">${l.lastLogin ? 'Last login ' + fmtDateTime(l.lastLogin) : 'Never logged in'}</span>`;
+}
+function reloadLoginList(kind) { if (kind === 'super') loadSupers(); else loadOwners(); }
+function showTempPassword(r, title) {
+  if ($('#dlg').open) $('#dlg').close();
+  openDialog({
+    title, ok: 'Done',
+    body: `<p class="small">Give these details to the person in a safe way, for example in person or by phone. Do not send them in a group chat.</p>
+      <div class="kv"><div><span>User ID</span><b class="mono">${esc(r.userId)}</b></div>
+      <div><span>Temporary password</span><b class="mono">${esc(r.tempPassword)}</b></div></div>
+      <button type="button" class="btn secondary sm" id="copy-login" style="margin-top:10px">Copy both</button>
+      <p class="small" style="color:var(--warn)">This password shows only once. The person must set a new password at first login.</p>`,
+    onSubmit: async () => {},
+  });
+  $('#dlg-cancel').classList.add('hidden');
+  $('#dlg').addEventListener('close', () => $('#dlg-cancel').classList.remove('hidden'), { once: true });
+  $('#copy-login').onclick = () => navigator.clipboard.writeText('Website: ' + location.origin + location.pathname +
+    '\nUser ID: ' + r.userId + '\nTemporary password: ' + r.tempPassword).then(() => toast('Copied.'));
+}
+function loginDialog(kind, a) {
+  const name = a.ownerName || a.name || a.email, l = a.login || {};
+  if (!l.userId) {
+    return openDialog({
+      title: 'Create password login for ' + name, ok: 'Create login',
+      body: `<p class="small muted">The system makes a random temporary password. The person sets their own password at first login. A user ID cannot change later.</p>
+        <label>User ID *</label><input name="userId" required maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example ramesh.textiles">
+        <p class="small muted">4 to 30 characters: letters, digits, dot (.), underscore (_), hyphen (-). Capital letters count as small letters.</p>`,
+      onSubmit: async f => {
+        const r = await api('createLogin', { kind, email: a.email, userId: f.userId });
+        reloadLoginList(kind);
+        setTimeout(() => showTempPassword(r, 'Login created for ' + name), 50);   // after this dialog closes
+      },
+    });
+  }
+  openDialog({
+    title: 'Password login: ' + name, ok: 'Close',
+    body: `<div class="kv"><div><span>User ID</span><b>${esc(l.userId)}</b></div>
+        <div><span>Last login</span><b>${l.lastLogin ? fmtDateTime(l.lastLogin) : 'Never'}</b></div>
+        <div><span>Status</span><b>${l.locked ? 'Locked (too many wrong passwords)' : 'Not locked'}</b></div></div>
+      <div class="row-actions" style="margin-top:14px">
+        <button type="button" class="btn secondary sm" id="la-reset">Reset password</button>
+        ${l.locked ? '<button type="button" class="btn secondary sm" id="la-unlock">Unlock</button>' : ''}
+        <button type="button" class="btn secondary sm" id="la-logout">Log out all devices</button>
+      </div>
+      <p class="small muted">Reset password: makes a new temporary password and logs out all devices.</p>`,
+    onSubmit: async () => {},
+  });
+  const run = async (fn) => { try { await fn(); } catch (e) { $('#dlg-err').textContent = e.message; } };
+  $('#la-reset').onclick = () => run(async () => {
+    const r = await api('resetPassword', { kind, email: a.email });
+    reloadLoginList(kind);
+    showTempPassword(r, 'New temporary password for ' + name);
+  });
+  if ($('#la-unlock')) $('#la-unlock').onclick = () => run(async () => {
+    await api('unlockLogin', { kind, email: a.email }); $('#dlg').close(); toast('Account unlocked.'); reloadLoginList(kind);
+  });
+  $('#la-logout').onclick = () => run(async () => {
+    const r = await api('forceLogout', { kind, email: a.email }); $('#dlg').close();
+    toast(r.loggedOut + ' device(s) logged out.'); reloadLoginList(kind);
+  });
 }
 function superDialog() {
   openDialog({
@@ -799,7 +986,13 @@ $('#mine-status').onchange = renderMine;
 $('#owner-new').onclick = () => ownerDialog(null);
 $('#super-new').onclick = superDialog;
 $('#log-form').onsubmit = loadLog;
-$('#signout').onclick = () => signOut('You are signed out.');
+$('#signout').onclick = () => logOut('You are signed out.');
+$('#pw-login').onsubmit = passwordLogin;
+$('#cp-form').onsubmit = submitChangePw;
+$('#cp-cancel').onclick = () => { $('#changepw').classList.add('hidden'); $('#app').classList.remove('hidden'); };
+$('#cp-logout').onclick = () => logOut('You are signed out.');
+$('#chpw').onclick = () => showChangePw(false);
+bootstrap();
 $('#bell').onclick = toggleBell;
 document.addEventListener('click', ev => {
   const p = $('#bell-panel');
