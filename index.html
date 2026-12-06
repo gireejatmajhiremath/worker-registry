@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worker Registry</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --ink: #1c2230; --muted: #5f6b7a; --line: #e2e5ea;
+    --brand: #1d4ed8; --brand-soft: #e8eefc; --ok: #137a3a; --ok-soft: #e5f4ea;
+    --warn: #9a4a00; --warn-soft: #fdf0e1; --bad: #b42318; --bad-soft: #fdecea; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  h1, h2, h3 { line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 20px; } h3 { font-size: 16px; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+
+  /* Top bar */
+  .top { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+  .brand { font-weight: 700; font-size: 17px; margin-right: auto; }
+  .brand span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .icon-btn { position: relative; border: 1px solid var(--line); background: #fff; border-radius: 8px;
+    width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer; }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .badge { position: absolute; top: -6px; right: -6px; background: var(--bad); color: #fff; border-radius: 10px;
+    font-size: 11px; font-weight: 700; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; }
+  .bell-panel { position: absolute; right: 12px; top: 58px; width: min(420px, calc(100vw - 24px));
+    max-height: 70vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(0,0,0,.14); padding: 12px; }
+  .bell-panel h4 { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .bell-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; font-size: 14px; }
+  .bell-item.unread { border-color: var(--brand); background: var(--brand-soft); }
+  .bell-item .row-actions { margin-top: 8px; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--line); padding: 0 12px; }
+  .tabs button { border: 0; background: none; padding: 12px 14px; font: inherit; color: var(--muted);
+    border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+  .tabs button.active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+
+  main { max-width: 980px; margin: 20px auto 60px; padding: 0 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+
+  /* Forms */
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid #c9ced6; border-radius: 8px; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+  textarea { min-height: 70px; resize: vertical; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px 16px; }
+  .field .hint { font-size: 12px; margin-top: 3px; }
+  .hint.good { color: var(--ok); } .hint.bad { color: var(--bad); }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 14px; }
+  .check input { width: auto; margin-top: 4px; }
+  fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px 14px; margin: 0 0 14px; }
+  legend { font-weight: 700; padding: 0 6px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--brand); background: var(--brand);
+    color: #fff; font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+  .btn.secondary { background: #fff; color: var(--brand); }
+  .btn.danger { background: var(--bad); border-color: var(--bad); }
+  .btn.ghost { background: none; border-color: transparent; color: var(--brand); padding: 6px 8px; }
+  .btn.sm { padding: 5px 10px; font-size: 13px; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .search-row { display: flex; gap: 10px; }
+  .search-row input { font-size: 18px; letter-spacing: .08em; }
+
+  /* Worker view */
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; background: #eef0f3; color: var(--muted); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px 18px; margin-top: 6px; }
+  .kv div span { display: block; font-size: 12px; color: var(--muted); }
+  .kv div b { font-weight: 500; word-break: break-word; }
+  .worker-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .notice { border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
+  .notice.warn { background: var(--warn-soft); color: var(--warn); }
+  .notice.info { background: var(--brand-soft); color: #1e3a8a; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { position: relative; padding: 0 0 14px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
+  .timeline li::before { content: ""; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #c3c9d2; }
+  .timeline li.active::before { background: var(--ok); }
+  .remark { border-top: 1px solid var(--line); padding: 10px 0; }
+  .remark:first-of-type { border-top: 0; }
+  .stars { color: #d97706; letter-spacing: 1px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+  .table-wrap { overflow-x: auto; }
+  tr.clickable { cursor: pointer; } tr.clickable:hover { background: #f8f9fb; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: flex-end; }
+  .filters > div { flex: 1 1 160px; }
+
+  /* Sign-in */
+  .signin { max-width: 420px; margin: 12vh auto; text-align: center; }
+  .signin #gbtn { display: flex; justify-content: center; margin: 18px 0; }
+
+  /* Dialog, toast, busy bar */
+  dialog { border: 0; border-radius: 12px; padding: 0; width: min(520px, calc(100vw - 24px)); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(15, 23, 42, .45); }
+  dialog form { padding: 18px; }
+  dialog .err { color: var(--bad); font-size: 14px; margin-top: 8px; }
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #1c2230; color: #fff;
+    padding: 10px 16px; border-radius: 8px; z-index: 50; max-width: calc(100vw - 24px); font-size: 14px; }
+  .toast.bad { background: var(--bad); }
+  .busy { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; background: linear-gradient(90deg, transparent, var(--brand), transparent);
+    background-size: 200% 100%; animation: slide 1s linear infinite; }
+  @keyframes slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+  @media (max-width: 600px) {
+    .search-row { flex-direction: column; }
+    .card { padding: 14px; }
+    .brand span { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="busy" class="busy hidden"></div>
+
+<!-- ============ SIGN IN ============ -->
+<section id="signin" class="signin card hidden">
+  <h2>Worker Registry</h2>
+  <p class="muted">Sign in with the Google account that the super admin registered for you.</p>
+  <div id="gbtn"></div>
+  <p id="signin-msg" class="small" style="color: var(--bad)"></p>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand">Worker Registry <span id="who"></span></div>
+    <button id="bell" class="icon-btn" title="Notifications" aria-label="Notifications">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span id="bell-badge" class="badge hidden">0</span>
+    </button>
+    <button id="signout" class="btn secondary sm">Sign out</button>
+    <div id="bell-panel" class="bell-panel hidden"></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-view="search" class="active">Search</button>
+    <button data-view="add">Add worker</button>
+    <button data-view="mine">My workers</button>
+    <button data-view="owners" class="super-only hidden">Factory owners</button>
+    <button data-view="log" class="super-only hidden">Activity log</button>
+  </nav>
+
+  <main>
+    <!-- Search -->
+    <section id="view-search">
+      <div class="card">
+        <h2>Find a worker</h2>
+        <p class="muted small">Enter the 12-digit Aadhaar number. You see the worker's details, work history, and remarks from all factories.</p>
+        <form id="search-form" class="search-row" autocomplete="off">
+          <input id="search-aadhaar" inputmode="numeric" placeholder="1234 5678 9012" maxlength="14" required>
+          <button class="btn" type="submit">Search</button>
+        </form>
+        <div id="search-hint" class="hint small"></div>
+      </div>
+      <div id="worker-view"></div>
+    </section>
+
+    <!-- Add / edit worker -->
+    <section id="view-add" class="hidden">
+      <form id="worker-form" class="card" autocomplete="off">
+        <h2 id="wf-title">Add a worker</h2>
+        <p id="wf-sub" class="muted small">The worker is linked to your factory after you save.</p>
+        <fieldset id="wf-aadhaar-box">
+          <legend>Aadhaar</legend>
+          <div class="grid">
+            <div class="field">
+              <label for="wf-aadhaar">Aadhaar number *</label>
+              <input id="wf-aadhaar" name="aadhaar" inputmode="numeric" maxlength="14" placeholder="1234 5678 9012">
+              <div id="wf-aadhaar-hint" class="hint"></div>
+            </div>
+          </div>
+        </fieldset>
+        <div id="wf-fields"></div>
+        <fieldset id="wf-link-box">
+          <legend>Joining</legend>
+          <div class="grid">
+            <div class="field"><label for="wf-start">Joining date</label><input id="wf-start" name="startDate" type="date"></div>
+            <div class="field"><label for="wf-rating">Rating (optional)</label>
+              <select id="wf-rating" name="rating"><option value="">No rating</option><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></div>
+          </div>
+          <div class="field" style="margin-top:12px"><label for="wf-remark">First remark (optional)</label>
+            <textarea id="wf-remark" name="remark" maxlength="1000" placeholder="Skills, behaviour, machine, notes..."></textarea></div>
+          <label class="check" style="margin-top:12px"><input type="checkbox" name="consent" id="wf-consent">
+            The worker agrees that their details, work history, and remarks are stored and shown to other registered factories.</label>
+        </fieldset>
+        <div class="row-actions">
+          <button class="btn" type="submit" id="wf-submit">Save worker</button>
+          <button class="btn secondary" type="button" id="wf-cancel">Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- My workers -->
+    <section id="view-mine" class="hidden">
+      <div class="card">
+        <h2>My workers</h2>
+        <div class="filters">
+          <div><label for="mine-filter">Filter by name or last 4 digits</label><input id="mine-filter" placeholder="Type to filter"></div>
+          <div><label for="mine-status">Show</label>
+            <select id="mine-status"><option value="ACTIVE">Current workers</option><option value="ENDED">Past workers</option><option value="">All</option></select></div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Aadhaar</th><th>Phone</th><th>Status</th></tr></thead>
+          <tbody id="mine-body"></tbody>
+        </table></div>
+        <p id="mine-empty" class="muted hidden">No workers yet.</p>
+      </div>
+    </section>
+
+    <!-- Factory owners (super admin) -->
+    <section id="view-owners" class="hidden">
+      <div class="card">
+        <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Workers</th><th>Status</th><th></th></tr></thead>
+          <tbody id="owners-body"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- Activity log (super admin) -->
+    <section id="view-log" class="hidden">
+      <div class="card">
+        <h2>Activity log</h2>
+        <p class="muted small">Shows who searched for which worker, and all other changes. Newest first, up to 500 rows.</p>
+        <form id="log-form" class="filters">
+          <div><label for="log-aadhaar">Worker Aadhaar</label><input id="log-aadhaar" inputmode="numeric" maxlength="14" placeholder="Optional"></div>
+          <div><label for="log-email">Owner email</label><input id="log-email" placeholder="Optional"></div>
+          <div><label for="log-action">Action</label>
+            <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
+              <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option></select></div>
+          <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Worker</th><th>Details</th></tr></thead>
+          <tbody id="log-body"></tbody>
+        </table></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="dlg"><form method="dialog" id="dlg-form">
+  <h3 id="dlg-title"></h3>
+  <div id="dlg-body"></div>
+  <div id="dlg-err" class="err"></div>
+  <div class="row-actions" style="margin-top:16px; justify-content:flex-end">
+    <button type="button" class="btn secondary" id="dlg-cancel">Cancel</button>
+    <button type="submit" class="btn" id="dlg-ok">OK</button>
+  </div>
+</form></dialog>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+/* =================================================================
+ * SETTINGS: paste your two values here (see SETUP.md).
+ * ================================================================= */
+const CONFIG = {
+  CLIENT_ID: '965171491107-v8bsreo2o1s1o7jipnn3va761t55gr38.apps.googleusercontent.com',
+  API_URL: 'https://script.google.com/macros/s/AKfycbyUw9esfGnU6FHo6I71H5H7C9z9RldDurVHIOcGRxWdaVV1mriuOw8dv5wRc3wWbf_H/exec',
+};
+
+// Worker detail fields. To add a field later: add one line here AND in Code.gs (WORKER_FIELDS).
+const WORKER_FIELDS = [
+  { group: 'Personal details', key: 'Name', label: 'Full name', required: true },
+  { group: 'Personal details', key: 'FatherName', label: "Father's / husband's name" },
+  { group: 'Personal details', key: 'DOB', label: 'Date of birth', type: 'date' },
+  { group: 'Personal details', key: 'Gender', label: 'Gender', type: 'select', options: ['', 'Male', 'Female', 'Other'] },
+  { group: 'Personal details', key: 'Phone', label: 'Mobile number', type: 'tel', placeholder: '10 digits' },
+  { group: 'Personal details', key: 'Address', label: 'Home address', type: 'textarea' },
+  { group: 'Bank details', key: 'BankName', label: 'Bank name' },
+  { group: 'Bank details', key: 'AccountHolder', label: 'Account holder name' },
+  { group: 'Bank details', key: 'AccountNumber', label: 'Account number', inputmode: 'numeric' },
+  { group: 'Bank details', key: 'IFSC', label: 'IFSC code', placeholder: 'SBIN0001234' },
+  { group: 'Bank details', key: 'BankAddress', label: 'Bank branch address', type: 'textarea' },
+];
+
+/* ================================================================= */
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const digits = v => String(v || '').replace(/\D/g, '');
+const mask = last4 => 'XXXX XXXX ' + esc(last4 || '????');
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+function fmtDate(s) {
+  if (!s) return '';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00:00' : s);
+  return isNaN(d) ? esc(s) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+function fmtDateTime(s) {
+  const d = new Date(s);
+  return isNaN(d) ? esc(s) : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+const stars = r => r ? '<span class="stars" title="' + esc(r) + ' of 5">' + '★'.repeat(+r) + '☆'.repeat(5 - +r) + '</span>' : '';
+function daysLeft(iso) { return Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 86400000)); }
+
+/* ---------- Aadhaar check (Verhoeff) ---------- */
+const VD = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],
+  [5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+const VP = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],
+  [4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+function aadhaarOk(n) {
+  if (!/^[2-9]\d{11}$/.test(n)) return false;
+  let c = 0; const d = n.split('').reverse();
+  for (let i = 0; i < d.length; i++) c = VD[c][VP[i % 8][+d[i]]];
+  return c === 0;
+}
+// Format as "1234 5678 9012" while typing and show a hint.
+function wireAadhaarInput(input, hintEl) {
+  input.addEventListener('input', () => {
+    const n = digits(input.value).slice(0, 12);
+    input.value = n.replace(/(\d{4})(?=\d)/g, '$1 ');
+    if (!hintEl) return;
+    if (n.length < 12) { hintEl.textContent = n.length ? (12 - n.length) + ' more digits' : ''; hintEl.className = 'hint small'; }
+    else if (aadhaarOk(n)) { hintEl.textContent = '✓ Valid Aadhaar number'; hintEl.className = 'hint small good'; }
+    else { hintEl.textContent = '✗ This is not a valid Aadhaar number. Check the digits.'; hintEl.className = 'hint small bad'; }
+  });
+}
+
+/* ---------- State ---------- */
+let token = null, me = null, current = null, lastAadhaar = '', bellData = null, minesCache = [], bellTimer = null;
+
+/* ---------- UI helpers ---------- */
+let busyCount = 0;
+function setBusy(on) { busyCount += on ? 1 : -1; $('#busy').classList.toggle('hidden', busyCount <= 0); }
+let toastTimer;
+function toast(msg, bad) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), bad ? 6000 : 3500);
+}
+function showView(name) {
+  $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'view-' + name));
+  $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  window.scrollTo(0, 0);
+}
+
+// Generic form dialog. onSubmit(values) may throw to show an error.
+function openDialog({ title, body, ok = 'OK', danger = false, onSubmit }) {
+  const dlg = $('#dlg');
+  $('#dlg-title').textContent = title;
+  $('#dlg-body').innerHTML = body;
+  $('#dlg-err').textContent = '';
+  const okBtn = $('#dlg-ok');
+  okBtn.textContent = ok; okBtn.className = 'btn' + (danger ? ' danger' : ''); okBtn.disabled = false;
+  $('#dlg-form').onsubmit = async ev => {
+    ev.preventDefault();
+    const values = Object.fromEntries(new FormData($('#dlg-form')).entries());
+    okBtn.disabled = true; $('#dlg-err').textContent = '';
+    try { await onSubmit(values); dlg.close(); }
+    catch (e) { $('#dlg-err').textContent = e.message; okBtn.disabled = false; }
+  };
+  $('#dlg-cancel').onclick = () => dlg.close();
+  dlg.showModal();
+}
+const ratingSelect = (name = 'rating', val = '') =>
+  `<select name="${name}"><option value="">No rating</option>${[5,4,3,2,1].map(n => `<option ${String(val) === String(n) ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+
+/* ---------- API ---------- */
+function jwtExp(t) {
+  try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch (e) { return 0; }
+}
+async function api(action, payload = {}) {
+  if (!token || jwtExp(token) < Date.now() + 30000) { signOut('Your session has ended. Please sign in again.'); throw new Error('Please sign in again.'); }
+  setBusy(true);
+  try {
+    let res;
+    try {
+      res = await fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, payload, idToken: token }) });
+    } catch (e) { throw new Error('No connection to the server. Check your internet and try again.'); }
+    const j = await res.json();
+    if (!j.ok) {
+      if (j.error.startsWith('SESSION_EXPIRED')) signOut('Your session has ended. Please sign in again.');
+      if (j.error.startsWith('NOT_ADMIN')) signOut(j.error.replace('NOT_ADMIN: ', ''));
+      throw new Error(j.error.replace(/^(SESSION_EXPIRED|NOT_ADMIN): /, ''));
+    }
+    return j.data;
+  } finally { setBusy(false); }
+}
+
+/* ---------- Sign in / out ---------- */
+function initGoogle() {
+  google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: r => signedIn(r.credential), auto_select: true });
+  const saved = sessionStorage.getItem('idToken');
+  if (saved && jwtExp(saved) > Date.now() + 60000) signedIn(saved); else showSignIn('');
+}
+function showSignIn(msg) {
+  $('#app').classList.add('hidden');
+  $('#signin').classList.remove('hidden');
+  $('#signin-msg').textContent = msg || '';
+  if (window.google && google.accounts) {
+    google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' });
+  }
+}
+async function signedIn(credential) {
+  token = credential;
+  sessionStorage.setItem('idToken', token);
+  try {
+    me = await api('me');
+  } catch (e) { if (token) showSignIn(e.message); return; }
+  $('#signin').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  $('#who').textContent = me.factoryName + ' · ' + me.email;
+  $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
+  showView('search');
+  refreshBell();
+  clearInterval(bellTimer);
+  bellTimer = setInterval(() => { if (!document.hidden) refreshBell(); }, 120000);
+}
+function signOut(msg) {
+  token = null; me = null;
+  sessionStorage.removeItem('idToken');
+  clearInterval(bellTimer);
+  if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
+  showSignIn(msg);
+}
+
+/* ---------- Search and worker page ---------- */
+async function searchAadhaar(n) {
+  if (!aadhaarOk(n)) { toast('This is not a valid Aadhaar number.', true); return; }
+  lastAadhaar = n;
+  try { renderWorker(await api('search', { aadhaar: n })); } catch (e) { toast(e.message, true); }
+}
+async function openWorkerByHash(hash) {
+  lastAadhaar = '';
+  $('#search-aadhaar').value = '';
+  $('#search-hint').textContent = '';
+  showView('search');
+  try { renderWorker(await api('getWorker', { hash })); } catch (e) { toast(e.message, true); }
+}
+
+function renderWorker(v) {
+  current = v;
+  const box = $('#worker-view');
+  if (!v.found) {
+    box.innerHTML = `<div class="card"><h3>No worker found</h3>
+      <p class="muted">The registry has no worker with Aadhaar ${mask(lastAadhaar.slice(-4))}.</p>
+      <button class="btn" id="wv-add-new">Add this worker to my factory</button></div>`;
+    $('#wv-add-new').onclick = () => openWorkerForm('add', null, lastAadhaar);
+    return;
+  }
+  const w = v.worker, a = v.active, can = v.can;
+  const mineNow = a && a.ownerEmail === me.email;
+  let status;
+  if (!a) status = '<span class="pill">Not linked to any factory</span>';
+  else if (mineNow) status = `<span class="pill ok">Linked to your factory since ${fmtDate(a.startDate)}</span>`;
+  else status = `<span class="pill warn">Linked to ${esc(a.factoryName)} since ${fmtDate(a.startDate)}</span>`;
+
+  const actions = [];
+  if (can.edit) actions.push('<button class="btn secondary" data-act="edit">Edit details</button>');
+  if (can.remark) actions.push('<button class="btn secondary" data-act="remark">Add remark</button>');
+  if (can.unlink) actions.push('<button class="btn secondary" data-act="unlink">Unlink worker</button>');
+  if (can.forceUnlink) actions.push('<button class="btn danger" data-act="force">Force unlink</button>');
+  if (can.link) actions.push('<button class="btn" data-act="link">Link to my factory</button>');
+  if (can.request && me.role !== 'superadmin') actions.push('<button class="btn" data-act="request">Request this worker</button>');
+  if (v.myRequest) actions.push('<button class="btn secondary" data-act="cancel">Cancel my request</button>');
+
+  let notices = '';
+  if (v.myRequest) notices += `<div class="notice info">You sent a link request on ${fmtDate(v.myRequest.createdAt)}.
+    ${esc(v.myRequest.toFactory)} has ${daysLeft(v.myRequest.expiresAt)} days to reply. With no reply, it counts as denied.</div>`;
+  if (mineNow && v.pendingCount) notices += `<div class="notice warn">Other factories asked for this worker. Open the bell menu to reply.</div>`;
+
+  const groups = {};
+  WORKER_FIELDS.forEach(f => { (groups[f.group] = groups[f.group] || []).push(f); });
+  const details = Object.keys(groups).map(g => `<h3 style="margin-top:14px">${esc(g)}</h3><div class="kv">` +
+    groups[g].map(f => `<div><span>${esc(f.label)}</span><b>${(f.type === 'date' ? fmtDate(w[f.key]) : esc(w[f.key])) || '<span class="muted">-</span>'}</b></div>`).join('') +
+    '</div>').join('');
+
+  const endLabel = { UNLINKED: 'Unlinked by owner', TRANSFERRED: 'Transferred', FORCED: 'Unlinked by super admin', OWNER_DEACTIVATED: 'Owner deactivated' };
+  const history = v.links.length ? '<ul class="timeline">' + v.links.map(l => `<li class="${l.status === 'ACTIVE' ? 'active' : ''}">
+      <b>${esc(l.factoryName)}</b> <span class="muted">· ${esc(l.ownerName)}${l.ownerAadhaarLast4 ? ' · Owner Aadhaar ' + mask(l.ownerAadhaarLast4) : ''}</span><br>
+      ${fmtDate(l.startDate)} – ${l.status === 'ACTIVE' ? '<b>now</b>' : fmtDate(l.endDate)}
+      ${l.status !== 'ACTIVE' ? `<div class="small muted">${l.endType === 'TRANSFERRED' ? esc(l.endReason || 'Transferred') : esc(endLabel[l.endType] || l.endType) + (l.endReason ? ': ' + esc(l.endReason) : '')}</div>` : ''}
+    </li>`).join('') + '</ul>' : '<p class="muted">No work history.</p>';
+
+  const remarks = v.remarks.length ? v.remarks.map(r => `<div class="remark">
+      <div><b>${esc(r.factoryName)}</b> <span class="muted small">· ${esc(r.ownerName)} · ${fmtDate(r.createdAt)}${r.updatedAt ? ' (edited)' : ''}</span> ${stars(r.rating)}</div>
+      <div style="white-space:pre-wrap">${esc(r.text)}</div>
+      ${r.canEdit ? `<div class="row-actions" style="margin-top:4px"><button class="btn ghost sm" data-edit-remark="${esc(r.id)}">Edit</button>
+        <button class="btn ghost sm" data-del-remark="${esc(r.id)}" style="color:var(--bad)">Delete</button></div>` : ''}
+    </div>`).join('') : '<p class="muted">No remarks yet.</p>';
+
+  const searches = v.searches ? `<div class="card"><h3>Search log <span class="muted small">(only you see this)</span></h3>
+    ${v.searches.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Factory</th><th>Owner</th></tr></thead><tbody>' +
+      v.searches.map(s => `<tr><td>${fmtDateTime(s.time)}</td><td>${esc(s.factoryName)}</td><td>${esc(s.ownerName)}<br><span class="small muted">${esc(s.email)}</span></td></tr>`).join('') +
+      '</tbody></table></div>' : '<p class="muted">No searches yet.</p>'}</div>` : '';
+
+  box.innerHTML = `
+    <div class="card">
+      <div class="worker-head"><div><h2 style="margin:0">${esc(w.Name)}</h2>
+        <div class="muted small">Aadhaar ${mask(w.aadhaarLast4)}</div></div>${status}</div>
+      ${notices}
+      <div class="row-actions">${actions.join('')}</div>
+      ${details}
+    </div>
+    <div class="card"><h3>Work history</h3>${history}</div>
+    <div class="card"><h3>Remarks from factories</h3>${remarks}</div>
+    ${searches}`;
+
+  $$('[data-act]', box).forEach(b => b.onclick = () => workerAction(b.dataset.act));
+  $$('[data-edit-remark]', box).forEach(b => b.onclick = () => editRemark(v.remarks.find(r => r.id === b.dataset.editRemark)));
+  $$('[data-del-remark]', box).forEach(b => b.onclick = () => deleteRemark(b.dataset.delRemark));
+}
+
+function workerAction(act) {
+  const v = current, w = v.worker, hash = w.hash;
+  if (act === 'edit') return openWorkerForm('edit', v);
+  if (act === 'link') return openWorkerForm('link', v, lastAadhaar);
+  if (act === 'remark') return openDialog({
+    title: 'Add remark for ' + w.Name, ok: 'Save remark',
+    body: `<label>Remark</label><textarea name="text" maxlength="1000" required></textarea>
+      <label style="margin-top:10px">Rating (optional)</label>${ratingSelect()}`,
+    onSubmit: async f => { renderWorker(await api('addRemark', { hash, text: f.text, rating: f.rating })); toast('Remark saved.'); },
+  });
+  if (act === 'unlink' || act === 'force') {
+    const forced = act === 'force';
+    return openDialog({
+      title: (forced ? 'Force unlink ' : 'Unlink ') + w.Name, ok: forced ? 'Force unlink' : 'Unlink', danger: true,
+      body: `<p class="small muted">${forced ? `This removes the worker from ${esc(v.active.factoryName)}. The owner gets a notification.`
+          : 'After you unlink, you cannot edit this worker or your remarks.'}</p>
+        <div class="grid"><div><label>End date</label><input type="date" name="endDate" value="${todayISO()}" max="${todayISO()}"></div></div>
+        <label style="margin-top:10px">Reason</label><input name="reason" maxlength="300" placeholder="For example: left the job">
+        ${forced ? '' : `<label style="margin-top:10px">Final remark (optional)</label><textarea name="remark" maxlength="1000"></textarea>
+        <label style="margin-top:10px">Rating (optional)</label>${ratingSelect()}`}`,
+      onSubmit: async f => { renderWorker(await api('unlink', { hash, ...f })); toast('Worker unlinked.'); refreshBell(); },
+    });
+  }
+  if (act === 'request') return openDialog({
+    title: 'Request ' + w.Name, ok: 'Send request',
+    body: `<p class="small muted">${esc(v.active.factoryName)} gets your request in their notifications.
+      They have ${me.requestDays} days to reply. With no reply, the request counts as denied.</p>
+      <label>Message (optional)</label><textarea name="message" maxlength="500" placeholder="For example: the worker joins us from next month"></textarea>`,
+    onSubmit: async f => { renderWorker(await api('requestLink', { hash, message: f.message })); toast('Request sent.'); refreshBell(); },
+  });
+  if (act === 'cancel') return openDialog({
+    title: 'Cancel your request?', ok: 'Cancel request', danger: true, body: '<p>The other factory no longer sees your request.</p>',
+    onSubmit: async () => { renderWorker(await api('cancelRequest', { requestId: v.myRequest.id })); toast('Request cancelled.'); refreshBell(); },
+  });
+}
+
+function editRemark(r) {
+  openDialog({
+    title: 'Edit remark', ok: 'Save',
+    body: `<label>Remark</label><textarea name="text" maxlength="1000" required>${esc(r.text)}</textarea>
+      <label style="margin-top:10px">Rating (optional)</label>${ratingSelect('rating', r.rating)}`,
+    onSubmit: async f => { renderWorker(await api('editRemark', { remarkId: r.id, text: f.text, rating: f.rating })); toast('Remark updated.'); },
+  });
+}
+function deleteRemark(id) {
+  openDialog({
+    title: 'Delete this remark?', ok: 'Delete', danger: true, body: '<p>Other factories no longer see this remark.</p>',
+    onSubmit: async () => { renderWorker(await api('deleteRemark', { remarkId: id })); toast('Remark deleted.'); },
+  });
+}
+
+/* ---------- Add / edit worker form ---------- */
+function buildWorkerFields() {
+  const groups = {};
+  WORKER_FIELDS.forEach(f => { (groups[f.group] = groups[f.group] || []).push(f); });
+  $('#wf-fields').innerHTML = Object.keys(groups).map(g => `<fieldset><legend>${esc(g)}</legend><div class="grid">` +
+    groups[g].map(f => {
+      const id = 'wf-' + f.key, req = f.required ? ' required' : '', lab = `<label for="${id}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
+      let input;
+      if (f.type === 'select') input = `<select id="${id}" name="${f.key}">${f.options.map(o => `<option value="${esc(o)}">${esc(o || 'Select')}</option>`).join('')}</select>`;
+      else if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.key}" maxlength="300"></textarea>`;
+      else input = `<input id="${id}" name="${f.key}" type="${f.type || 'text'}"${f.inputmode ? ` inputmode="${f.inputmode}"` : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${req}>`;
+      return `<div class="field">${lab}${input}</div>`;
+    }).join('') + '</div></fieldset>').join('');
+}
+let formMode = 'add', formHash = null;
+function openWorkerForm(mode, v, aadhaar) {
+  formMode = mode; formHash = v ? v.worker.hash : null;
+  const form = $('#worker-form');
+  form.reset();
+  $('#wf-aadhaar-hint').textContent = '';
+  $('#wf-start').value = todayISO();
+  $('#wf-start').max = todayISO();
+  const isEdit = mode === 'edit';
+  $('#wf-title').textContent = isEdit ? 'Edit worker details' : mode === 'link' ? 'Link worker to my factory' : 'Add a worker';
+  $('#wf-sub').textContent = isEdit ? 'Aadhaar ' + mask(v.worker.aadhaarLast4).replace(/&[^;]+;/g, '') :
+    mode === 'link' ? 'This worker is in the registry. Check the details, then save to link the worker to your factory.' :
+    'The worker is linked to your factory after you save.';
+  $('#wf-aadhaar-box').classList.toggle('hidden', isEdit);
+  $('#wf-link-box').classList.toggle('hidden', isEdit);
+  $('#wf-aadhaar').value = aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, '$1 ') : '';
+  $('#wf-aadhaar').dispatchEvent(new Event('input'));
+  if (v) WORKER_FIELDS.forEach(f => { const el = $('#wf-' + f.key); if (el) el.value = v.worker[f.key] || ''; });
+  $('#wf-submit').textContent = isEdit ? 'Save changes' : mode === 'link' ? 'Link worker' : 'Save worker';
+  showView('add');
+}
+async function submitWorkerForm(ev) {
+  ev.preventDefault();
+  const f = Object.fromEntries(new FormData($('#worker-form')).entries());
+  const btn = $('#wf-submit'); btn.disabled = true;
+  try {
+    if (formMode === 'edit') {
+      renderWorker(await api('updateWorker', { ...f, hash: formHash }));
+      toast('Details saved.');
+    } else {
+      const n = digits(f.aadhaar);
+      if (!aadhaarOk(n)) throw new Error('Enter a valid 12-digit Aadhaar number.');
+      if (!$('#wf-consent').checked) throw new Error('Tick the consent box. The worker must agree first.');
+      lastAadhaar = n;
+      renderWorker(await api('addWorker', { ...f, aadhaar: n, consent: 'true' }));
+      $('#search-aadhaar').value = n.replace(/(\d{4})(?=\d)/g, '$1 ');
+      toast(formMode === 'link' ? 'Worker linked to your factory.' : 'Worker added.');
+    }
+    showView('search');
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- My workers ---------- */
+async function loadMine() {
+  try { minesCache = await api('myWorkers'); renderMine(); } catch (e) { toast(e.message, true); }
+}
+function renderMine() {
+  const q = $('#mine-filter').value.trim().toLowerCase(), st = $('#mine-status').value;
+  const list = minesCache.filter(w => (!st || w.status === st) && (!q || w.name.toLowerCase().includes(q) || w.last4.includes(q)));
+  $('#mine-body').innerHTML = list.map(w => `<tr class="clickable" data-hash="${esc(w.hash)}">
+    <td><b>${esc(w.name)}</b></td><td>${mask(w.last4)}</td><td>${esc(w.phone)}</td>
+    <td>${w.status === 'ACTIVE' ? `<span class="pill ok">Since ${fmtDate(w.startDate)}</span>` : `<span class="pill">Left ${fmtDate(w.endDate)}</span>`}</td></tr>`).join('');
+  $('#mine-empty').classList.toggle('hidden', list.length > 0);
+  $$('#mine-body tr').forEach(tr => tr.onclick = () => openWorkerByHash(tr.dataset.hash));
+}
+
+/* ---------- Bell ---------- */
+async function refreshBell() {
+  try { bellData = await api('notifications'); } catch (e) { return; }
+  const b = $('#bell-badge');
+  b.textContent = bellData.unread > 99 ? '99+' : bellData.unread;
+  b.classList.toggle('hidden', !bellData.unread);
+  if (!$('#bell-panel').classList.contains('hidden')) renderBell();
+}
+function renderBell() {
+  const d = bellData || { incoming: [], outgoing: [], notes: [] };
+  let html = '<h4>Requests for your workers</h4>';
+  html += d.incoming.length ? d.incoming.map(r => `<div class="bell-item unread">
+      <b>${esc(r.fromFactory)}</b> (${esc(r.fromOwnerName)}) asks for <b>${esc(r.workerName)}</b> · ${mask(r.workerLast4)}
+      ${r.message ? `<div class="small" style="margin-top:4px">"${esc(r.message)}"</div>` : ''}
+      <div class="small muted">Sent ${fmtDate(r.createdAt)} · ${daysLeft(r.expiresAt)} days left to reply</div>
+      <div class="row-actions"><button class="btn sm" data-approve="${esc(r.id)}">Approve</button>
+        <button class="btn secondary sm" data-reject="${esc(r.id)}">Reject</button>
+        <button class="btn ghost sm" data-open="${esc(r.hash)}">View worker</button></div></div>`).join('')
+    : '<p class="small muted">No open requests.</p>';
+  if (d.outgoing.length) html += '<h4>Your open requests</h4>' + d.outgoing.map(r => `<div class="bell-item">
+      You asked ${esc(r.toFactory)} for <b>${esc(r.workerName)}</b> · ${mask(r.workerLast4)}
+      <div class="small muted">${daysLeft(r.expiresAt)} days left</div></div>`).join('');
+  html += '<h4>Updates</h4>' + (d.notes.length ? d.notes.map(n => `<div class="bell-item ${n.read ? '' : 'unread'}">
+      ${esc(n.text)}<div class="small muted">${fmtDateTime(n.createdAt)}</div></div>`).join('') : '<p class="small muted">No updates.</p>');
+  const p = $('#bell-panel');
+  p.innerHTML = html;
+  $$('[data-approve]', p).forEach(b => b.onclick = () => respond(d.incoming.find(r => r.id === b.dataset.approve), 'APPROVE'));
+  $$('[data-reject]', p).forEach(b => b.onclick = () => respond(d.incoming.find(r => r.id === b.dataset.reject), 'REJECT'));
+  $$('[data-open]', p).forEach(b => b.onclick = () => { p.classList.add('hidden'); openWorkerByHash(b.dataset.open); });
+}
+function respond(r, decision) {
+  $('#bell-panel').classList.add('hidden');
+  const approve = decision === 'APPROVE';
+  openDialog({
+    title: (approve ? 'Approve' : 'Reject') + ' request for ' + r.workerName, ok: approve ? 'Approve and transfer' : 'Reject', danger: !approve,
+    body: approve ? `<p class="small">${esc(r.workerName)} is unlinked from your factory today and linked to <b>${esc(r.fromFactory)}</b>.
+        After this, you cannot edit this worker or your remarks.</p>
+        <label>Final remark about the worker (optional)</label><textarea name="remark" maxlength="1000"></textarea>
+        <label style="margin-top:10px">Rating (optional)</label>${ratingSelect()}
+        <label style="margin-top:10px">Note to ${esc(r.fromFactory)} (optional)</label><input name="note" maxlength="300">`
+      : `<label>Note to ${esc(r.fromFactory)} (optional)</label><input name="note" maxlength="300">`,
+    onSubmit: async f => {
+      bellData = await api('respondRequest', { requestId: r.id, decision, ...f });
+      toast(approve ? 'Worker transferred.' : 'Request rejected.');
+      refreshBell();
+      if (current && current.found && current.worker.hash === r.hash) openWorkerByHash(r.hash);
+    },
+  });
+}
+async function toggleBell(ev) {
+  ev.stopPropagation();
+  const p = $('#bell-panel');
+  if (!p.classList.contains('hidden')) { p.classList.add('hidden'); return; }
+  renderBell(); p.classList.remove('hidden');
+  if (bellData && bellData.notes.some(n => !n.read)) {
+    try { bellData = await api('markNotificationsRead'); } catch (e) { return; }
+    const b = $('#bell-badge'); b.textContent = bellData.unread; b.classList.toggle('hidden', !bellData.unread);
+  }
+}
+
+/* ---------- Factory owners (super admin) ---------- */
+let ownersCache = [];
+async function loadOwners() {
+  try { ownersCache = await api('listAdmins'); renderOwners(); } catch (e) { toast(e.message, true); }
+}
+function renderOwners() {
+  $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
+    <td><b>${esc(a.ownerName)}</b>${a.role === 'superadmin' ? ' <span class="pill">Super admin</span>' : ''}<br><span class="small muted">${esc(a.phone)}</span></td>
+    <td>${esc(a.factoryName)}<br><span class="small muted">${esc(a.factoryAddress)}</span></td>
+    <td>${esc(a.email)}</td><td>${a.activeWorkers}</td>
+    <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
+    <td><button class="btn ghost sm" data-owner="${i}">Edit</button></td></tr>`).join('');
+  $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
+}
+function ownerDialog(a) {
+  const isNew = !a; a = a || { active: true, role: 'admin' };
+  openDialog({
+    title: isNew ? 'Add factory owner' : 'Edit ' + a.ownerName, ok: isNew ? 'Add owner' : 'Save',
+    body: `<div class="grid">
+      <div><label>Google email *</label><input name="email" type="email" required value="${esc(a.email)}" ${isNew ? '' : 'readonly'}></div>
+      <div><label>Owner name *</label><input name="ownerName" required value="${esc(a.ownerName)}"></div>
+      <div><label>Factory name *</label><input name="factoryName" required value="${esc(a.factoryName)}"></div>
+      <div><label>Phone</label><input name="phone" value="${esc(a.phone)}"></div>
+      <div><label>Owner Aadhaar ${a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
+        <input name="ownerAadhaar" inputmode="numeric" maxlength="14" placeholder="${a.ownerAadhaarLast4 ? 'Leave empty to keep' : '12 digits'}"></div>
+      <div><label>Role</label><select name="role"><option value="admin">Factory owner</option>
+        <option value="superadmin" ${a.role === 'superadmin' ? 'selected' : ''}>Super admin</option></select></div>
+      </div>
+      <label style="margin-top:10px">Factory address</label><textarea name="factoryAddress" maxlength="300">${esc(a.factoryAddress)}</textarea>
+      <label style="margin-top:10px">Status</label><select name="active"><option value="true">Active</option>
+        <option value="false" ${a.active ? '' : 'selected'}>Stopped</option></select>
+      ${!isNew && a.active && a.activeWorkers ? `<p class="small" style="color:var(--bad)">If you stop this owner, the system unlinks all ${a.activeWorkers} of their workers.</p>` : ''}`,
+    onSubmit: async f => {
+      if (f.ownerAadhaar && !aadhaarOk(digits(f.ownerAadhaar))) throw new Error('Owner Aadhaar number is not valid.');
+      const res = await api('saveAdmin', { ...f, ownerAadhaar: digits(f.ownerAadhaar) });
+      ownersCache = res.admins; renderOwners();
+      toast(res.unlinked ? `Owner stopped. ${res.unlinked} workers unlinked.` : 'Owner saved.');
+    },
+  });
+}
+
+/* ---------- Activity log (super admin) ---------- */
+async function loadLog(ev) {
+  if (ev) ev.preventDefault();
+  const a = digits($('#log-aadhaar').value);
+  if (a && !aadhaarOk(a)) { toast('This is not a valid Aadhaar number.', true); return; }
+  try {
+    const rows = await api('activityLog', { aadhaar: a, email: $('#log-email').value, action: $('#log-action').value });
+    $('#log-body').innerHTML = rows.length ? rows.map(r => `<tr><td>${fmtDateTime(r.time)}</td>
+      <td>${esc(r.factoryName)}<br><span class="small muted">${esc(r.email)}</span></td><td>${esc(r.action)}</td>
+      <td>${r.workerLast4 ? mask(r.workerLast4) : ''}</td><td>${esc(r.details)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">No entries.</td></tr>';
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ---------- Wire up ---------- */
+buildWorkerFields();
+wireAadhaarInput($('#search-aadhaar'), $('#search-hint'));
+wireAadhaarInput($('#wf-aadhaar'), $('#wf-aadhaar-hint'));
+wireAadhaarInput($('#log-aadhaar'));
+$('#search-form').onsubmit = ev => { ev.preventDefault(); searchAadhaar(digits($('#search-aadhaar').value)); };
+$('#worker-form').onsubmit = submitWorkerForm;
+$('#wf-cancel').onclick = () => showView('search');
+$('#mine-filter').oninput = renderMine;
+$('#mine-status').onchange = renderMine;
+$('#owner-new').onclick = () => ownerDialog(null);
+$('#log-form').onsubmit = loadLog;
+$('#signout').onclick = () => signOut('You are signed out.');
+$('#bell').onclick = toggleBell;
+document.addEventListener('click', ev => {
+  const p = $('#bell-panel');
+  if (!p.classList.contains('hidden') && !p.contains(ev.target) && !$('#dlg').open) p.classList.add('hidden');
+});
+$$('#tabs button').forEach(b => b.onclick = () => {
+  const v = b.dataset.view;
+  if (v === 'add') return openWorkerForm('add', null, '');
+  showView(v);
+  if (v === 'mine') loadMine();
+  if (v === 'owners') loadOwners();
+  if (v === 'log') loadLog();
+});
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="initGoogle()"></script>
+</body>
+</html>
