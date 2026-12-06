@@ -271,7 +271,7 @@
     <section id="view-supers" class="hidden">
       <div class="card">
         <div class="worker-head"><h2>Super admins</h2><button class="btn hidden" id="super-new">Add super admin</button></div>
-        <p class="muted small">Super admins sign in with their Google account, or with a user ID and password. They see the same pages as you.</p>
+        <p class="muted small">Super admins sign in with Google, or with a user ID and password. They see the same pages as you, but only the super duper admin can add, edit, or remove super admins.</p>
         <div class="table-wrap"><table>
           <thead><tr><th>Name</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
           <tbody id="supers-body"></tbody>
@@ -291,7 +291,7 @@
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
-              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
               <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
@@ -857,6 +857,9 @@ function ownerDialog(a) {
       <div><label>Owner Aadhaar ${a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
         <input name="ownerAadhaar" inputmode="numeric" maxlength="14" placeholder="${a.ownerAadhaarLast4 ? 'Leave empty to keep' : '12 digits'}"></div>
       </div>
+      ${isNew ? `<label style="margin-top:10px">User ID for password login (optional)</label>
+        <input name="userId" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example ram.textiles">
+        <p class="small muted">If you enter a user ID, you see a temporary password after you save.</p>` : ''}
       <label style="margin-top:10px">Factory address</label><textarea name="factoryAddress" maxlength="300">${esc(a.factoryAddress)}</textarea>
       <label style="margin-top:10px">Status</label><select name="active"><option value="true">Active</option>
         <option value="false" ${a.active ? '' : 'selected'}>Stopped</option></select>
@@ -866,6 +869,7 @@ function ownerDialog(a) {
       const res = await api('saveAdmin', { ...f, ownerAadhaar: digits(f.ownerAadhaar) });
       ownersCache = res.admins; renderOwners();
       toast(res.unlinked ? `Owner stopped. ${res.unlinked} workers unlinked.` : 'Owner saved.');
+      if (res.login) setTimeout(() => showTempPassword(res.login, 'Login created for ' + f.ownerName), 50);
     },
   });
 }
@@ -879,7 +883,7 @@ function renderSupers(list) {
   supersCache = list;
   $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td>
     <td>${loginCell(a.login)}</td><td>${fmtDate(a.addedAt)}</td>
-    <td>${me.isOwner ? `<button class="btn ghost sm" data-super-login="${i}">Login</button>` : ''}</td></tr>`).join('');
+    <td>${me.isOwner ? `<button class="btn ghost sm" data-super-login="${i}">Manage</button>` : ''}</td></tr>`).join('');
   $('#supers-empty').classList.toggle('hidden', list.length > 0);
   $$('[data-super-login]').forEach(b => b.onclick = () => loginDialog('super', supersCache[+b.dataset.superLogin]));
 }
@@ -909,53 +913,66 @@ function showTempPassword(r, title) {
 }
 function loginDialog(kind, a) {
   const name = a.ownerName || a.name || a.email, l = a.login || {};
-  if (!l.userId) {
-    return openDialog({
-      title: 'Create password login for ' + name, ok: 'Create login',
-      body: `<p class="small muted">The system makes a random temporary password. The person sets their own password at first login. A user ID cannot change later.</p>
-        <label>User ID *</label><input name="userId" required maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example ramesh.textiles">
-        <p class="small muted">4 to 30 characters: letters, digits, dot (.), underscore (_), hyphen (-). Capital letters count as small letters.</p>`,
-      onSubmit: async f => {
-        const r = await api('createLogin', { kind, email: a.email, userId: f.userId });
-        reloadLoginList(kind);
-        setTimeout(() => showTempPassword(r, 'Login created for ' + name), 50);   // after this dialog closes
-      },
-    });
-  }
-  openDialog({
-    title: 'Password login: ' + name, ok: 'Close',
-    body: `<div class="kv"><div><span>User ID</span><b>${esc(l.userId)}</b></div>
+  const manageSuper = kind === 'super' && me.isOwner;
+  const loginPart = l.userId ? `
+      <div class="kv"><div><span>User ID</span><b>${esc(l.userId)}</b></div>
         <div><span>Last login</span><b>${l.lastLogin ? fmtDateTime(l.lastLogin) : 'Never'}</b></div>
-        <div><span>Status</span><b>${l.locked ? 'Locked (too many wrong passwords)' : 'Not locked'}</b></div></div>
-      <div class="row-actions" style="margin-top:14px">
+        <div><span>Status</span><b>${l.locked ? 'Locked (too many wrong passwords)' : 'Not locked'}${l.mustChange ? ', new password pending' : ''}</b></div></div>
+      <p class="small muted">Passwords are never shown. They are stored only in a protected one-way form. To give a new password, use Reset password.</p>
+      <div class="row-actions">
         <button type="button" class="btn secondary sm" id="la-reset">Reset password</button>
         ${l.locked ? '<button type="button" class="btn secondary sm" id="la-unlock">Unlock</button>' : ''}
         <button type="button" class="btn secondary sm" id="la-logout">Log out all devices</button>
+      </div>` : `
+      <p class="small muted">No password login yet. Enter a user ID to make one. You see a temporary password at once. A user ID cannot change later.</p>
+      <div class="row-actions" style="align-items:flex-end">
+        <div style="flex:1 1 200px"><label>User ID</label><input id="la-userid" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="4–30: letters, digits . _ -"></div>
+        <button type="button" class="btn secondary sm" id="la-create">Create login</button>
+      </div>`;
+  const superPart = manageSuper ? `
+      <h4 style="margin:18px 0 6px">Super admin</h4>
+      <div class="row-actions" style="align-items:flex-end">
+        <div style="flex:1 1 200px"><label>Name</label><input id="la-name" maxlength="100" value="${esc(a.name)}"></div>
+        <button type="button" class="btn secondary sm" id="la-rename">Save name</button>
       </div>
-      <p class="small muted">Reset password: makes a new temporary password and logs out all devices.</p>`,
+      <div class="row-actions" style="margin-top:12px"><button type="button" class="btn danger sm" id="la-remove">Remove super admin</button></div>` : '';
+  openDialog({
+    title: (kind === 'super' ? 'Manage ' : 'Password login: ') + name, ok: 'Close',
+    body: `<p class="small muted" style="margin-top:0">${esc(a.email)}</p>${loginPart}${superPart}`,
     onSubmit: async () => {},
   });
-  const run = async (fn) => { try { await fn(); } catch (e) { $('#dlg-err').textContent = e.message; } };
-  $('#la-reset').onclick = () => run(async () => {
+  $('#dlg-cancel').classList.add('hidden');
+  $('#dlg').addEventListener('close', () => $('#dlg-cancel').classList.remove('hidden'), { once: true });
+  const run = async (fn) => { $('#dlg-err').textContent = ''; try { await fn(); } catch (e) { $('#dlg-err').textContent = e.message; } };
+  const on = (id, fn) => { if ($(id)) $(id).onclick = () => run(fn); };
+  on('#la-create', async () => {
+    const r = await api('createLogin', { kind, email: a.email, userId: $('#la-userid').value });
+    reloadLoginList(kind);
+    showTempPassword(r, 'Login created for ' + name);
+  });
+  on('#la-reset', async () => {
     const r = await api('resetPassword', { kind, email: a.email });
     reloadLoginList(kind);
     showTempPassword(r, 'New temporary password for ' + name);
   });
-  if ($('#la-unlock')) $('#la-unlock').onclick = () => run(async () => {
+  on('#la-unlock', async () => {
     await api('unlockLogin', { kind, email: a.email }); $('#dlg').close(); toast('Account unlocked.'); reloadLoginList(kind);
   });
-  $('#la-logout').onclick = () => run(async () => {
+  on('#la-logout', async () => {
     const r = await api('forceLogout', { kind, email: a.email }); $('#dlg').close();
     toast(r.loggedOut + ' device(s) logged out.'); reloadLoginList(kind);
   });
-}
-function superDialog() {
-  openDialog({
-    title: 'Add super admin', ok: 'Add super admin',
-    body: `<p class="small muted">This person signs in with this Google account and gets full super admin access. Only you can add super admins.</p>
-      <label>Full name *</label><input name="name" required maxlength="100">
-      <label style="margin-top:10px">Google email *</label><input name="email" type="email" required maxlength="200" placeholder="name@gmail.com">`,
-    onSubmit: async f => { renderSupers(await api('addSuperAdmin', f)); toast('Super admin added.'); },
+  on('#la-rename', async () => {
+    renderSupers(await api('editSuperAdmin', { email: a.email, name: $('#la-name').value }));
+    $('#dlg').close(); toast('Name saved.');
+  });
+  on('#la-remove', async () => {
+    $('#dlg').close();
+    setTimeout(() => openDialog({
+      title: 'Remove ' + name + '?', ok: 'Remove super admin', danger: true,
+      body: `<p>${esc(name)} (${esc(a.email)}) loses all access at once, and all their devices are logged out. Their past actions stay in the Activity log. You can add this email again later.</p>`,
+      onSubmit: async () => { renderSupers(await api('removeSuperAdmin', { email: a.email })); toast('Super admin removed.'); },
+    }), 50);
   });
 }
 
