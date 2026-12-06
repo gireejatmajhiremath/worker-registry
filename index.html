@@ -151,6 +151,7 @@
     <button data-view="mine" class="owner-only">My workers</button>
     <button data-view="owners" class="super-only hidden">Factory owners</button>
     <button data-view="log" class="super-only hidden">Activity log</button>
+    <button data-view="supers" class="super-only hidden">Super admins</button>
   </nav>
 
   <main>
@@ -231,6 +232,19 @@
       </div>
     </section>
 
+    <!-- Super admins (super admin) -->
+    <section id="view-supers" class="hidden">
+      <div class="card">
+        <div class="worker-head"><h2>Super admins</h2><button class="btn hidden" id="super-new">Add super admin</button></div>
+        <p class="muted small">Super admins sign in with their Google account. They see the same pages as you.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Google email</th><th>Added on</th></tr></thead>
+          <tbody id="supers-body"></tbody>
+        </table></div>
+        <p id="supers-empty" class="muted hidden">No other super admins yet.</p>
+      </div>
+    </section>
+
     <!-- Activity log (super admin) -->
     <section id="view-log" class="hidden">
       <div class="card">
@@ -242,7 +256,7 @@
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
-              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option></select></div>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
         <div class="table-wrap"><table>
@@ -418,6 +432,7 @@ async function signedIn(credential) {
   $('#who').textContent = me.factoryName + ' · ' + me.email;
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
+  $('#super-new').classList.toggle('hidden', !me.isOwner);
   showView('search');
   refreshBell();
   clearInterval(bellTimer);
@@ -739,6 +754,24 @@ function ownerDialog(a) {
   });
 }
 
+/* ---------- Super admins ---------- */
+async function loadSupers() {
+  try { renderSupers(await api('listSuperAdmins')); } catch (e) { toast(e.message, true); }
+}
+function renderSupers(list) {
+  $('#supers-body').innerHTML = list.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td><td>${fmtDate(a.addedAt)}</td></tr>`).join('');
+  $('#supers-empty').classList.toggle('hidden', list.length > 0);
+}
+function superDialog() {
+  openDialog({
+    title: 'Add super admin', ok: 'Add super admin',
+    body: `<p class="small muted">This person signs in with this Google account and gets full super admin access. Only you can add super admins.</p>
+      <label>Full name *</label><input name="name" required maxlength="100">
+      <label style="margin-top:10px">Google email *</label><input name="email" type="email" required maxlength="200" placeholder="name@gmail.com">`,
+    onSubmit: async f => { renderSupers(await api('addSuperAdmin', f)); toast('Super admin added.'); },
+  });
+}
+
 /* ---------- Activity log (super admin) ---------- */
 async function loadLog(ev) {
   if (ev) ev.preventDefault();
@@ -764,6 +797,7 @@ $('#wf-cancel').onclick = () => showView('search');
 $('#mine-filter').oninput = renderMine;
 $('#mine-status').onchange = renderMine;
 $('#owner-new').onclick = () => ownerDialog(null);
+$('#super-new').onclick = superDialog;
 $('#log-form').onsubmit = loadLog;
 $('#signout').onclick = () => signOut('You are signed out.');
 $('#bell').onclick = toggleBell;
@@ -778,6 +812,7 @@ $$('#tabs button').forEach(b => b.onclick = () => {
   if (v === 'mine') loadMine();
   if (v === 'owners') loadOwners();
   if (v === 'log') loadLog();
+  if (v === 'supers') loadSupers();
 });
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initGoogle()"></script>
