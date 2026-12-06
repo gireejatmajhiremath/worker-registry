@@ -707,7 +707,7 @@ async function loadOwners() {
 }
 function renderOwners() {
   $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
-    <td><b>${esc(a.ownerName)}</b>${a.role === 'superadmin' ? ' <span class="pill">Super admin</span>' : ''}<br><span class="small muted">${esc(a.phone)}</span></td>
+    <td><b>${esc(a.ownerName)}</b><br><span class="small muted">${esc(a.phone)}</span></td>
     <td>${esc(a.factoryName)}<br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${esc(a.email)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
@@ -715,7 +715,7 @@ function renderOwners() {
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
 }
 function ownerDialog(a) {
-  const isNew = !a; a = a || { active: true, role: 'admin' };
+  const isNew = !a; a = a || { active: true };
   openDialog({
     title: isNew ? 'Add factory owner' : 'Edit ' + a.ownerName, ok: isNew ? 'Add owner' : 'Save',
     body: `<div class="grid">
@@ -725,8 +725,6 @@ function ownerDialog(a) {
       <div><label>Phone</label><input name="phone" value="${esc(a.phone)}"></div>
       <div><label>Owner Aadhaar ${a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
         <input name="ownerAadhaar" inputmode="numeric" maxlength="14" placeholder="${a.ownerAadhaarLast4 ? 'Leave empty to keep' : '12 digits'}"></div>
-      <div><label>Role</label><select name="role"><option value="admin">Factory owner</option>
-        <option value="superadmin" ${a.role === 'superadmin' ? 'selected' : ''}>Super admin</option></select></div>
       </div>
       <label style="margin-top:10px">Factory address</label><textarea name="factoryAddress" maxlength="300">${esc(a.factoryAddress)}</textarea>
       <label style="margin-top:10px">Status</label><select name="active"><option value="true">Active</option>
