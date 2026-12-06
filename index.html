@@ -200,6 +200,7 @@
     <button data-view="add" class="owner-only">Add worker</button>
     <button data-view="mine" class="owner-only">My workers</button>
     <button data-view="owners" class="super-only hidden">Factory owners</button>
+    <button data-view="types" class="super-only hidden">Factory types</button>
     <button data-view="log" class="super-only hidden">Activity log</button>
     <button data-view="supers" class="super-only hidden">Super admins</button>
   </nav>
@@ -279,6 +280,23 @@
           <thead><tr><th>Owner</th><th>Aadhaar</th><th>GST number</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
         </table></div>
+      </div>
+    </section>
+
+    <!-- Factory types (super admin) -->
+    <section id="view-types" class="hidden">
+      <div class="card">
+        <h2>Factory types</h2>
+        <p class="muted small">This list is the Factory type dropdown in the factory owner form. Rename also changes the type of owners that use it. Remove takes the type out of the dropdown; owners that already use it keep it.</p>
+        <form id="type-add" class="row-actions" style="align-items:flex-end;margin-bottom:12px">
+          <div style="flex:1 1 260px"><label for="type-new">New factory type</label><input id="type-new" maxlength="100" placeholder="for example Sugar mill" required></div>
+          <button class="btn">Add type</button>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Factory type</th><th>Owners using it</th><th></th></tr></thead>
+          <tbody id="types-body"></tbody>
+        </table></div>
+        <p id="types-empty" class="muted hidden">No factory types yet.</p>
       </div>
     </section>
 
@@ -645,7 +663,7 @@ async function enterApp() {
   bellTimer = setInterval(() => { if (!document.hidden) refreshBell(true); }, 120000);
 }
 function signOut(msg) {
-  token = null; me = null; authMode = null;
+  token = null; me = null; authMode = null; typesCache = null;
   sessionStorage.removeItem('auth');
   clearInterval(bellTimer);
   clearInterval(idleTimer);
@@ -933,8 +951,46 @@ async function toggleBell(ev) {
 
 /* ---------- Factory owners (super admin) ---------- */
 let ownersCache = [];
-const FACTORY_TYPES = ['Textile', 'Powerloom', 'Garment', 'Spinning', 'Dyeing and printing', 'Engineering', 'Foundry',
-  'Plastic', 'Chemical', 'Food processing', 'Packaging', 'Furniture', 'Construction', 'Other'];
+// Factory types: the list that super admins keep in the "Factory types" tab.
+let typesCache = null;
+async function getTypes() {
+  if (!typesCache) typesCache = await api('listFactoryTypes');
+  return typesCache;
+}
+async function loadTypes() {
+  try { typesCache = await api('listFactoryTypes'); renderTypes(); } catch (e) { toast(e.message, true); }
+}
+function renderTypes() {
+  const list = typesCache || [];
+  $('#types-body').innerHTML = list.map((t, i) => `<tr><td><b>${esc(t.name)}</b></td><td>${t.owners}</td>
+    <td><div class="row-btns"><button class="btn secondary sm" data-type-rename="${i}">Rename</button>
+      <button class="btn secondary sm" data-type-remove="${i}">Remove</button></div></td></tr>`).join('');
+  $('#types-empty').classList.toggle('hidden', list.length > 0);
+  $$('[data-type-rename]').forEach(b => b.onclick = () => {
+    const t = typesCache[+b.dataset.typeRename];
+    openDialog({
+      title: 'Rename factory type', ok: 'Save',
+      body: `<label>New name</label><input name="name" maxlength="100" required value="${esc(t.name)}">
+        ${t.owners ? `<p class="small muted">${t.owners} owner(s) use "${esc(t.name)}". They get the new name too.</p>` : ''}`,
+      onSubmit: async f => { typesCache = await api('renameFactoryType', { oldName: t.name, name: f.name }); renderTypes(); toast('Factory type renamed.'); },
+    });
+  });
+  $$('[data-type-remove]').forEach(b => b.onclick = () => {
+    const t = typesCache[+b.dataset.typeRemove];
+    openDialog({
+      title: 'Remove "' + t.name + '"?', ok: 'Remove', danger: true,
+      body: `<p>The type is taken out of the dropdown for new and edited owners.${t.owners ? ` The ${t.owners} owner(s) that use it keep it.` : ''} You can add it again later.</p>`,
+      onSubmit: async () => { typesCache = await api('removeFactoryType', { name: t.name }); renderTypes(); toast('Factory type removed.'); },
+    });
+  });
+}
+function typeOptions(current) {
+  const names = (typesCache || []).map(t => t.name);
+  let html = '<option value="">Select a factory type</option>' +
+    names.map(n => `<option ${n === current ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  if (current && !names.includes(current)) html += `<option selected value="${esc(current)}">${esc(current)} (removed from list)</option>`;
+  return html;
+}
 const fmtAadhaar = n => String(n || '').replace(/(\d{4})(?=\d)/g, '$1 ');
 async function loadOwners() {
   try { ownersCache = await api('listAdmins'); renderOwners(); } catch (e) { toast(e.message, true); }
@@ -956,7 +1012,8 @@ function renderOwners() {
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
   $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
-function ownerDialog(a) {
+async function ownerDialog(a) {
+  try { await getTypes(); } catch (e) { toast(e.message, true); return; }
   const isNew = !a; a = a || { active: true };
   openDialog({
     title: isNew ? 'Add factory owner' : 'Edit ' + a.ownerName, ok: isNew ? 'Add owner' : 'Save',
@@ -966,8 +1023,7 @@ function ownerDialog(a) {
       <div><label>Owner name *</label><input name="ownerName" required value="${esc(a.ownerName)}"></div>
       <div><label>Factory name *</label><input name="factoryName" required value="${esc(a.factoryName)}"></div>
       <div><label>Mobile number</label><input name="phone" inputmode="tel" maxlength="20" value="${esc(a.phone)}"></div>
-      <div><label>Factory type</label><input name="factoryType" list="factory-types" maxlength="100" value="${esc(a.factoryType)}" placeholder="for example Textile">
-        <datalist id="factory-types">${FACTORY_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+      <div><label>Factory type</label><select name="factoryType">${typeOptions(a.factoryType)}</select></div>
       <div><label>GST number (optional)</label>
         <input name="gstin" id="owner-gstin" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.gstin || '')}" placeholder="15 characters, for example 27AAPFU0939F1ZV">
         <div class="hint small" id="owner-gstin-hint"></div></div>
@@ -1169,12 +1225,20 @@ document.addEventListener('click', ev => {
   const p = $('#bell-panel');
   if (!p.classList.contains('hidden') && !p.contains(ev.target) && !$('#dlg').open) p.classList.add('hidden');
 });
+$('#type-add').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    typesCache = await api('addFactoryType', { name: $('#type-new').value });
+    $('#type-new').value = ''; renderTypes(); toast('Factory type added.');
+  } catch (err) { toast(err.message, true); }
+};
 $$('#tabs button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
   if (v === 'add') return openWorkerForm('add', null, '');
   showView(v);
   if (v === 'mine') loadMine();
   if (v === 'owners') loadOwners();
+  if (v === 'types') loadTypes();
   if (v === 'log') loadLog();
   if (v === 'supers') loadSupers();
 });
