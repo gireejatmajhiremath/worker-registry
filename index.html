@@ -273,7 +273,7 @@
       <div class="card">
         <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Owner</th><th>Aadhaar</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Owner</th><th>Aadhaar</th><th>GST number</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
         </table></div>
       </div>
@@ -383,6 +383,54 @@ function aadhaarOk(n) {
   return c === 0;
 }
 // Format as "1234 5678 9012" while typing and show a hint.
+// Owners without an email get an internal ID "noemail-..."; never show it as an email.
+const showEmail = e => String(e || '').startsWith('noemail-') ? '' : (e || '');
+
+// GST number (GSTIN): 15 characters, capital letters and digits only, no spaces.
+// 2-digit state code + PAN (5 letters, 4 digits, 1 letter) + entity number + Z + check character.
+const cleanGst = v => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+function gstinOk(g) {
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return false;
+  const st = +g.slice(0, 2);
+  if (!((st >= 1 && st <= 38) || st === 97 || st === 99)) return false;
+  const C = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let sum = 0;
+  for (let i = 0; i < 14; i++) { const p = C.indexOf(g[i]) * (i % 2 ? 2 : 1); sum += Math.floor(p / 36) + p % 36; }
+  return C[(36 - sum % 36) % 36] === g[14];
+}
+function wireGstInput(input, hintEl) {
+  const showHint = () => {
+    const g = input.value;
+    if (!g) { hintEl.textContent = ''; hintEl.className = 'hint small'; }
+    else if (g.length < 15) { hintEl.textContent = (15 - g.length) + ' more characters'; hintEl.className = 'hint small'; }
+    else if (gstinOk(g)) { hintEl.textContent = '✓ Valid GST number'; hintEl.className = 'hint small good'; }
+    else { hintEl.textContent = '✗ This is not a valid GST number. Check the characters.'; hintEl.className = 'hint small bad'; }
+  };
+  input.addEventListener('paste', e => {
+    e.preventDefault();
+    // If the pasted text contains a GSTIN with words around it (for example "GSTIN: 27AAPFU0939F1ZV"), keep only the GSTIN.
+    const all = cleanGst((e.clipboardData || window.clipboardData).getData('text'));
+    const found = all.match(/[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]/);
+    const pasted = found ? found[0] : all;
+    const v = input.value, a = input.selectionStart ?? v.length, b = input.selectionEnd ?? v.length;
+    const add = pasted.slice(0, Math.max(0, 15 - (v.length - (b - a))));
+    input.value = v.slice(0, a) + add + v.slice(b);
+    input.setSelectionRange(a + add.length, a + add.length);
+    showHint();
+  });
+  input.addEventListener('input', () => {
+    const v = input.value, pos = input.selectionStart ?? v.length;
+    const clean = cleanGst(v).slice(0, 15);
+    if (clean !== v) {
+      const before = cleanGst(v.slice(0, pos)).length;
+      input.value = clean;
+      input.setSelectionRange(Math.min(before, clean.length), Math.min(before, clean.length));
+    }
+    showHint();
+  });
+  showHint();
+}
+
 // Aadhaar fields: digits only, 12 at most. No spaces, letters or other characters,
 // also when the user pastes text such as "1234 5678 9012" or "UID: 1234-5678-9012".
 function wireAadhaarInput(input, hintEl) {
@@ -583,7 +631,7 @@ async function enterApp() {
       logOut('You were logged out after ' + me.idleMinutes + ' minutes with no activity.');
     }
   }, 20000);
-  $('#who').textContent = me.factoryName + ' · ' + me.email;
+  $('#who').textContent = me.factoryName + (showEmail(me.email) ? ' · ' + me.email : '');
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
   $('#super-new').classList.toggle('hidden', !me.isOwner);
@@ -677,7 +725,7 @@ function renderWorker(v) {
 
   const searches = v.searches ? `<div class="card"><h3>Search log <span class="muted small">(only you see this)</span></h3>
     ${v.searches.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Factory</th><th>Owner</th></tr></thead><tbody>' +
-      v.searches.map(s => `<tr><td>${fmtDateTime(s.time)}</td><td>${esc(s.factoryName)}</td><td>${esc(s.ownerName)}<br><span class="small muted">${esc(s.email)}</span></td></tr>`).join('') +
+      v.searches.map(s => `<tr><td>${fmtDateTime(s.time)}</td><td>${esc(s.factoryName)}</td><td>${esc(s.ownerName)}<br><span class="small muted">${esc(showEmail(s.email))}</span></td></tr>`).join('') +
       '</tbody></table></div>' : '<p class="muted">No searches yet.</p>'}</div>` : '';
 
   box.innerHTML = `
@@ -895,9 +943,10 @@ function renderOwners() {
     <td style="white-space:nowrap">${a.ownerAadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.ownerAadhaar)) + '</b>'
         : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + '<br><span class="small" style="color:var(--warn);white-space:normal">Full number not stored yet.<br>Enter it once in Edit.</span>'
         : '<span class="muted small">Not given</span>'}</td>
+    <td style="white-space:nowrap">${a.gstin ? '<b class="mono-sm">' + esc(a.gstin) + '</b>' : '<span class="muted small">Not given</span>'}</td>
     <td>${esc(a.factoryName)}<br><span class="small">Type: ${a.factoryType ? esc(a.factoryType) : '<span class="muted">not given</span>'}</span>
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
-    <td>${esc(a.email)}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
+    <td>${a.email ? esc(a.email) : '<span class="muted small">No email</span>'}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
     <td><button class="btn ghost sm" data-owner="${i}">Edit</button><button class="btn ghost sm" data-owner-login="${i}">Login</button></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
@@ -908,12 +957,16 @@ function ownerDialog(a) {
   openDialog({
     title: isNew ? 'Add factory owner' : 'Edit ' + a.ownerName, ok: isNew ? 'Add owner' : 'Save',
     body: `<div class="grid">
-      <div><label>Google email *</label><input name="email" type="email" required value="${esc(a.email)}" ${isNew ? '' : 'readonly'}></div>
+      <div><label>Email (optional)</label><input name="email" type="email" maxlength="200" value="${esc(a.email)}" ${isNew ? 'placeholder="for Google sign-in"' : 'readonly placeholder="No email"'}>
+        ${isNew ? '<p class="small muted" style="margin:4px 0 0">Without an email, the owner logs in only with a user ID and password.</p>' : ''}</div>
       <div><label>Owner name *</label><input name="ownerName" required value="${esc(a.ownerName)}"></div>
       <div><label>Factory name *</label><input name="factoryName" required value="${esc(a.factoryName)}"></div>
       <div><label>Mobile number</label><input name="phone" inputmode="tel" maxlength="20" value="${esc(a.phone)}"></div>
       <div><label>Factory type</label><input name="factoryType" list="factory-types" maxlength="100" value="${esc(a.factoryType)}" placeholder="for example Textile">
         <datalist id="factory-types">${FACTORY_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+      <div><label>GST number (optional)</label>
+        <input name="gstin" id="owner-gstin" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.gstin || '')}" placeholder="15 characters, for example 27AAPFU0939F1ZV">
+        <div class="hint small" id="owner-gstin-hint"></div></div>
       <div><label>Owner Aadhaar</label>
         <input name="ownerAadhaar" id="owner-aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(a.ownerAadhaar || '')}" placeholder="12 digits">
         <div class="hint small" id="owner-aadhaar-hint"></div>
@@ -928,13 +981,17 @@ function ownerDialog(a) {
       ${!isNew && a.active && a.activeWorkers ? `<p class="small" style="color:var(--bad)">If you stop this owner, the system unlinks all ${a.activeWorkers} of their workers.</p>` : ''}`,
     onSubmit: async f => {
       if (f.ownerAadhaar && !aadhaarOk(digits(f.ownerAadhaar))) throw new Error('Owner Aadhaar number is not valid.');
-      const res = await api('saveAdmin', { ...f, ownerAadhaar: digits(f.ownerAadhaar) });
+      const gst = cleanGst(f.gstin);
+      if (gst && !gstinOk(gst)) throw new Error('GST number is not valid. It has 15 characters, for example 27AAPFU0939F1ZV.');
+      if (isNew && !f.email.trim() && !(f.userId || '').trim()) throw new Error('Without an email, enter a user ID, so that the owner can log in.');
+      const res = await api('saveAdmin', { ...f, key: isNew ? '' : a.key, ownerAadhaar: digits(f.ownerAadhaar), gstin: gst });
       ownersCache = res.admins; renderOwners();
       toast(res.unlinked ? `Owner stopped. ${res.unlinked} workers unlinked.` : 'Owner saved.');
       if (res.login) setTimeout(() => showTempPassword(res.login, 'Login created for ' + f.ownerName, true), 50);
     },
   });
   wireAadhaarInput($('#owner-aadhaar'), $('#owner-aadhaar-hint'));
+  wireGstInput($('#owner-gstin'), $('#owner-gstin-hint'));
 }
 
 /* ---------- Super admins ---------- */
@@ -978,6 +1035,7 @@ function showTempPassword(r, title, viewable) {
 }
 function loginDialog(kind, a) {
   const name = a.ownerName || a.name || a.email, l = a.login || {};
+  const id = a.key || a.email;   // owners without email are found by their key
   const manageSuper = kind === 'super' && me.isOwner;
   const canSeePassword = kind === 'owner' || manageSuper;
   const loginPart = l.userId ? `
@@ -1007,7 +1065,7 @@ function loginDialog(kind, a) {
       <div class="row-actions" style="margin-top:12px"><button type="button" class="btn danger sm" id="la-remove">Remove super admin</button></div>` : '';
   openDialog({
     title: (kind === 'super' ? 'Manage ' : 'Password login: ') + name, ok: 'Close',
-    body: `<p class="small muted" style="margin-top:0">${esc(a.email)}</p>${loginPart}${superPart}`,
+    body: `<p class="small muted" style="margin-top:0">${a.email ? esc(a.email) : 'No email: user ID and password login only'}</p>${loginPart}${superPart}`,
     onSubmit: async () => {},
   });
   $('#dlg-cancel').classList.add('hidden');
@@ -1015,25 +1073,25 @@ function loginDialog(kind, a) {
   const run = async (fn) => { $('#dlg-err').textContent = ''; try { await fn(); } catch (e) { $('#dlg-err').textContent = e.message; } };
   const on = (id, fn) => { if ($(id)) $(id).onclick = () => run(fn); };
   on('#la-create', async () => {
-    const r = await api('createLogin', { kind, email: a.email, userId: $('#la-userid').value });
+    const r = await api('createLogin', { kind, email: id, userId: $('#la-userid').value });
     reloadLoginList(kind);
     showTempPassword(r, 'Login created for ' + name, true);
   });
   on('#la-reset', async () => {
-    const r = await api('resetPassword', { kind, email: a.email });
+    const r = await api('resetPassword', { kind, email: id });
     reloadLoginList(kind);
     showTempPassword(r, 'New temporary password for ' + name, true);
   });
   on('#la-show', async () => {
     if ($('#la-show').dataset.shown) { $('#la-pw').textContent = '••••••••••'; $('#la-show').textContent = 'Show password'; delete $('#la-show').dataset.shown; return; }
-    const r = await api('viewPassword', { kind, email: a.email });
+    const r = await api('viewPassword', { kind, email: id });
     $('#la-pw').textContent = r.password; $('#la-show').textContent = 'Hide password'; $('#la-show').dataset.shown = '1';
   });
   on('#la-unlock', async () => {
-    await api('unlockLogin', { kind, email: a.email }); $('#dlg').close(); toast('Account unlocked.'); reloadLoginList(kind);
+    await api('unlockLogin', { kind, email: id }); $('#dlg').close(); toast('Account unlocked.'); reloadLoginList(kind);
   });
   on('#la-logout', async () => {
-    const r = await api('forceLogout', { kind, email: a.email }); $('#dlg').close();
+    const r = await api('forceLogout', { kind, email: id }); $('#dlg').close();
     toast(r.loggedOut + ' device(s) logged out.'); reloadLoginList(kind);
   });
   on('#la-rename', async () => {
@@ -1076,7 +1134,7 @@ async function loadLog(ev) {
   try {
     const rows = await api('activityLog', { aadhaar: a, email: $('#log-email').value, action: $('#log-action').value });
     $('#log-body').innerHTML = rows.length ? rows.map(r => `<tr><td>${fmtDateTime(r.time)}</td>
-      <td>${esc(r.factoryName)}<br><span class="small muted">${esc(r.email)}</span></td><td>${esc(r.action)}</td>
+      <td>${esc(r.factoryName)}<br><span class="small muted">${esc(showEmail(r.email))}</span></td><td>${esc(r.action)}</td>
       <td>${r.workerLast4 ? mask(r.workerLast4) : ''}</td><td>${esc(r.details)}</td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">No entries.</td></tr>';
   } catch (e) { toast(e.message, true); }
