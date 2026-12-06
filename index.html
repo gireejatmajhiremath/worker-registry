@@ -976,6 +976,24 @@ function loginDialog(kind, a) {
   });
 }
 
+function superDialog() {
+  openDialog({
+    title: 'Add super admin', ok: 'Add super admin',
+    body: `<p class="small muted">This person gets full super admin access. They can sign in with Google (this email), or with a user ID and password.</p>
+      <label>Full name *</label><input name="name" required maxlength="100">
+      <label style="margin-top:10px">Email *</label><input name="email" type="email" required maxlength="200" placeholder="name@gmail.com">
+      <label style="margin-top:10px">User ID for password login (optional)</label>
+      <input name="userId" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example sita.admin">
+      <p class="small muted">If you enter a user ID, you see a temporary password after you save.</p>`,
+    onSubmit: async f => {
+      const r = await api('addSuperAdmin', f);
+      renderSupers(r.supers);
+      toast('Super admin added.');
+      if (r.login) setTimeout(() => showTempPassword(r.login, 'Login created for ' + f.name), 50);
+    },
+  });
+}
+
 /* ---------- Activity log (super admin) ---------- */
 async function loadLog(ev) {
   if (ev) ev.preventDefault();
