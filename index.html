@@ -868,7 +868,7 @@ function renderOwners() {
     <td><b>${esc(a.ownerName)}</b>
       <br><span class="small">Mobile: ${a.phone ? esc(a.phone) : '<span class="muted">not given</span>'}</span>
       <br><span class="small">Aadhaar: ${a.ownerAadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.ownerAadhaar)) + '</b>'
-        : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + ' <span class="muted">(enter again once in Edit to see the full number)</span>'
+        : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + ' <span style="color:var(--warn)">(full number not stored yet: enter it once in Edit)</span>'
         : '<span class="muted">not given</span>'}</span></td>
     <td>${esc(a.factoryName)}<br><span class="small">Type: ${a.factoryType ? esc(a.factoryType) : '<span class="muted">not given</span>'}</span>
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
@@ -889,8 +889,9 @@ function ownerDialog(a) {
       <div><label>Mobile number</label><input name="phone" inputmode="tel" maxlength="20" value="${esc(a.phone)}"></div>
       <div><label>Factory type</label><input name="factoryType" list="factory-types" maxlength="100" value="${esc(a.factoryType)}" placeholder="for example Textile">
         <datalist id="factory-types">${FACTORY_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
-      <div><label>Owner Aadhaar ${a.ownerAadhaar ? '(saved: ' + esc(fmtAadhaar(a.ownerAadhaar)) + ')' : a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
-        <input name="ownerAadhaar" inputmode="numeric" maxlength="14" placeholder="${a.ownerAadhaarLast4 ? 'Leave empty to keep' : '12 digits'}"></div>
+      <div><label>Owner Aadhaar</label>
+        <input name="ownerAadhaar" inputmode="numeric" maxlength="14" value="${esc(fmtAadhaar(a.ownerAadhaar))}" placeholder="12 digits">
+        ${!a.ownerAadhaar && a.ownerAadhaarLast4 ? `<p class="small" style="color:var(--warn);margin:4px 0 0">Saved before full numbers were kept: only the last 4 digits (${esc(a.ownerAadhaarLast4)}) are known. Enter the full number once and save.</p>` : ''}</div>
       </div>
       ${isNew ? `<label style="margin-top:10px">User ID for password login (optional)</label>
         <input name="userId" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example ram.textiles">
