@@ -216,29 +216,26 @@
     <section id="view-search">
       <div class="card">
         <h2>Find a worker</h2>
-        <p class="muted small">Enter the 12-digit Aadhaar number. You see the worker's details, work history, and remarks from all factories.</p>
-        <form id="search-form" class="search-row" autocomplete="off">
-          <input id="search-aadhaar" inputmode="numeric" placeholder="12 digits, for example 999900001119" maxlength="12" autocomplete="off" required>
+        <p class="muted small">Type a name, mobile number, the last 4 Aadhaar digits, or a factory name. Or type the full 12-digit Aadhaar number to find one exact worker. Then click Search.</p>
+        <div class="chips" id="wl-chips">
+          <button type="button" class="chip active" data-f="all">All</button>
+          <button type="button" class="chip" data-f="assigned">Assigned to a factory</button>
+          <button type="button" class="chip" data-f="available">Available to link</button>
+        </div>
+        <form id="search-form" class="search-row" autocomplete="off" style="margin-top:10px">
+          <input id="search-q" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name, mobile, last 4 digits, factory, or full Aadhaar">
           <button class="btn" type="submit">Search</button>
         </form>
         <div id="search-hint" class="hint small"></div>
+        <div id="wl-result" class="hidden" style="margin-top:12px">
+          <p id="wl-summary" class="small muted" style="margin:0 0 6px"></p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Worker</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
+            <tbody id="wl-body"></tbody>
+          </table></div>
+        </div>
       </div>
       <div id="worker-view"></div>
-      <div class="card">
-        <div class="worker-head"><h2>All workers</h2>
-          <button class="btn secondary sm" id="wl-reload" type="button">Refresh</button></div>
-        <div class="chips" id="wl-chips">
-          <button type="button" class="chip active" data-f="all">All <span></span></button>
-          <button type="button" class="chip" data-f="assigned">Assigned to a factory <span></span></button>
-          <button type="button" class="chip" data-f="available">Available to link <span></span></button>
-        </div>
-        <input id="wl-text" placeholder="Type to filter by name, phone, last 4 Aadhaar digits, or factory" autocomplete="off" style="margin:10px 0">
-        <div class="table-wrap"><table>
-          <thead><tr><th>Worker</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
-          <tbody id="wl-body"></tbody>
-        </table></div>
-        <p id="wl-empty" class="muted hidden">No workers match this filter.</p>
-      </div>
     </section>
 
     <!-- Add / edit worker -->
@@ -680,13 +677,13 @@ async function enterApp() {
   $('#super-new').classList.toggle('hidden', !me.isOwner);
   showView('search');
   refreshBell();
-  workersList = null; wlFilter = 'all'; $('#wl-text').value = '';
-  loadWorkerList();
+  wlFilter = 'all'; $('#search-q').value = ''; clearSearchResults();
+  $$('#wl-chips .chip').forEach(x => x.classList.toggle('active', x.dataset.f === 'all'));
   clearInterval(bellTimer);
   bellTimer = setInterval(() => { if (!document.hidden) refreshBell(true); }, 120000);
 }
 function signOut(msg) {
-  token = null; me = null; authMode = null; typesCache = null; workersList = null;
+  token = null; me = null; authMode = null; typesCache = null;
   sessionStorage.removeItem('auth');
   clearInterval(bellTimer);
   clearInterval(idleTimer);
@@ -709,34 +706,55 @@ async function searchAadhaar(n) {
   lastAadhaar = n;
   try { renderWorker(await api('search', { aadhaar: n })); } catch (e) { toast(e.message, true); }
 }
-/* ---------- All workers list with quick filter ---------- */
-let workersList = null, wlFilter = 'all';
-async function loadWorkerList() {
-  try { workersList = await api('listWorkers'); renderWorkerList(); } catch (e) { toast(e.message, true); }
+/* ---------- Find a worker: one box, runs only when the user clicks Search ---------- */
+let wlFilter = 'all';
+// Remove all earlier results (list and opened worker). Runs on the first change to the box or the filter.
+function clearSearchResults() {
+  $('#wl-result').classList.add('hidden');
+  $('#wl-body').innerHTML = '';
+  $('#worker-view').innerHTML = '';
+  $('#search-hint').textContent = '';
+  current = null;
 }
-function renderWorkerList() {
-  const all = workersList || [];
-  const counts = { all: all.length, assigned: all.filter(w => w.assigned).length, available: all.filter(w => !w.assigned).length };
-  $$('#wl-chips .chip').forEach(c => { c.classList.toggle('active', c.dataset.f === wlFilter); c.querySelector('span').textContent = '(' + counts[c.dataset.f] + ')'; });
-  const q = $('#wl-text').value.trim().toLowerCase();
-  const list = all.filter(w => (wlFilter === 'all' || (wlFilter === 'assigned') === w.assigned) &&
-    (!q || [w.name, w.phone, w.last4, w.factoryName, w.ownerName].some(x => String(x || '').toLowerCase().includes(q))));
+async function runSearch() {
+  const raw = $('#search-q').value.trim();
+  clearSearchResults();
+  // Full Aadhaar (12 digits, spaces or dashes allowed): exact search for one worker.
+  if (/^[\d\s-]+$/.test(raw) && digits(raw).length === 12) {
+    const n = digits(raw);
+    $('#search-q').value = n;
+    if (!aadhaarOk(n)) { $('#search-hint').textContent = '✗ This is not a valid Aadhaar number. Check the digits.'; $('#search-hint').className = 'hint small bad'; return; }
+    return searchAadhaar(n);
+  }
+  if (!raw && wlFilter === 'all') { $('#search-hint').textContent = 'Type something to search for, or choose Assigned or Available.'; $('#search-hint').className = 'hint small'; return; }
+  try {
+    const r = await api('searchWorkers', { q: raw, filter: wlFilter });
+    renderWorkerList(r);
+  } catch (e) { toast(e.message, true); }
+}
+function renderWorkerList(r) {
+  const list = r.workers || [];
+  $('#wl-summary').textContent = !r.total ? 'No workers found.' :
+    r.total > list.length ? `${r.total} workers found. The first ${list.length} are shown: type more to narrow the search.` :
+    `${r.total} worker${r.total === 1 ? '' : 's'} found.`;
   $('#wl-body').innerHTML = list.map(w => `<tr>
     <td><b>${esc(w.name)}</b>${w.phone ? '<br><span class="small muted">' + esc(w.phone) + '</span>' : ''}</td>
     <td style="white-space:nowrap">${mask(w.last4)}</td>
     <td>${w.assigned ? (w.mine ? '<span class="pill ok">Your worker</span>' : '<span class="pill">Assigned</span>') : '<span class="pill ok">Available to link</span>'}</td>
     <td>${w.assigned ? esc(w.factoryName) + '<br><span class="small muted">' + esc(w.ownerName) + (w.since ? ' · since ' + fmtDate(w.since) : '') + '</span>' : '<span class="muted small">None</span>'}</td>
     <td><button class="btn secondary sm" data-wl="${esc(w.hash)}">View</button></td></tr>`).join('');
-  $('#wl-empty').classList.toggle('hidden', list.length > 0);
-  $$('[data-wl]').forEach(b => b.onclick = () => openWorkerByHash(b.dataset.wl));
+  $('#wl-result').classList.remove('hidden');
+  $$('[data-wl]').forEach(b => b.onclick = () => openWorkerByHash(b.dataset.wl, true));
 }
 
-async function openWorkerByHash(hash) {
+// fromList = true: opened with View in the search results; the results stay.
+async function openWorkerByHash(hash, fromList = false) {
   lastAadhaar = '';
-  $('#search-aadhaar').value = '';
-  $('#search-hint').textContent = '';
-  showView('search');
-  try { renderWorker(await api('getWorker', { hash })); } catch (e) { toast(e.message, true); }
+  if (!fromList) { $('#search-q').value = ''; clearSearchResults(); showView('search'); }
+  try {
+    renderWorker(await api('getWorker', { hash }));
+    $('#worker-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { toast(e.message, true); }
 }
 
 function renderWorker(v) {
@@ -912,11 +930,10 @@ async function submitWorkerForm(ev) {
       if (!$('#wf-consent').checked) throw new Error('Tick the consent box. The worker must agree first.');
       lastAadhaar = n;
       renderWorker(await api('addWorker', { ...f, aadhaar: n, consent: 'true' }));
-      $('#search-aadhaar').value = n;
+      $('#search-q').value = n; $('#wl-result').classList.add('hidden');
       toast(formMode === 'link' ? 'Worker linked to your factory.' : 'Worker added.');
     }
     showView('search');
-    loadWorkerList();
   } catch (e) { toast(e.message, true); }
   finally { btn.disabled = false; }
 }
@@ -1248,10 +1265,11 @@ async function loadLog(ev) {
 
 /* ---------- Wire up ---------- */
 buildWorkerFields();
-wireAadhaarInput($('#search-aadhaar'), $('#search-hint'));
 wireAadhaarInput($('#wf-aadhaar'), $('#wf-aadhaar-hint'));
 wireAadhaarInput($('#log-aadhaar'));
-$('#search-form').onsubmit = ev => { ev.preventDefault(); searchAadhaar(digits($('#search-aadhaar').value)); };
+$('#search-form').onsubmit = ev => { ev.preventDefault(); runSearch(); };
+// First change to the box or the filter: old results disappear at once. No search until the Search button.
+$('#search-q').addEventListener('input', clearSearchResults);
 $('#worker-form').onsubmit = submitWorkerForm;
 $('#wf-cancel').onclick = () => showView('search');
 $('#mine-filter').oninput = renderMine;
@@ -1271,9 +1289,12 @@ document.addEventListener('click', ev => {
   const p = $('#bell-panel');
   if (!p.classList.contains('hidden') && !p.contains(ev.target) && !$('#dlg').open) p.classList.add('hidden');
 });
-$$('#wl-chips .chip').forEach(c => c.onclick = () => { wlFilter = c.dataset.f; if (workersList) renderWorkerList(); else loadWorkerList(); });
-$('#wl-text').addEventListener('input', () => { if (workersList) renderWorkerList(); });
-$('#wl-reload').onclick = () => loadWorkerList();
+$$('#wl-chips .chip').forEach(c => c.onclick = () => {
+  if (wlFilter === c.dataset.f) return;
+  wlFilter = c.dataset.f;
+  $$('#wl-chips .chip').forEach(x => x.classList.toggle('active', x === c));
+  clearSearchResults();
+});
 $('#type-add').onsubmit = async e => {
   e.preventDefault();
   try {
@@ -1286,7 +1307,6 @@ $$('#tabs button').forEach(b => b.onclick = () => {
   if (v === 'add') return openWorkerForm('add', null, '');
   showView(v);
   if (v === 'mine') loadMine();
-  if (v === 'search') loadWorkerList();
   if (v === 'owners') loadOwners();
   if (v === 'types') loadTypes();
   if (v === 'log') loadLog();
