@@ -43,6 +43,8 @@
   .tabs button.active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
 
   main { max-width: 980px; margin: 20px auto 60px; padding: 0 14px; }
+  /* Wide tables (owners, super admins, log) get more room on big screens. */
+  main:has(#view-owners:not(.hidden)), main:has(#view-supers:not(.hidden)), main:has(#view-log:not(.hidden)) { max-width: 1400px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
 
   /* Forms */
@@ -64,6 +66,7 @@
   .btn.danger { background: var(--bad); border-color: var(--bad); }
   .btn.ghost { background: none; border-color: transparent; color: var(--brand); padding: 6px 8px; }
   .btn.sm { padding: 5px 10px; font-size: 13px; }
+  .row-btns { display: flex; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
   .btn:disabled { opacity: .55; cursor: default; }
   .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .search-row { display: flex; gap: 10px; }
@@ -949,7 +952,7 @@ function renderOwners() {
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${a.email ? esc(a.email) : '<span class="muted small">No email</span>'}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
-    <td><button class="btn ghost sm" data-owner="${i}">Edit</button><button class="btn ghost sm" data-owner-login="${i}">Login</button></td></tr>`).join('');
+    <td><div class="row-btns"><button class="btn secondary sm" data-owner="${i}">Edit</button><button class="btn secondary sm" data-owner-login="${i}">Login</button></div></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
   $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
@@ -1004,7 +1007,7 @@ function renderSupers(list) {
   supersCache = list;
   $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td>
     <td>${loginCell(a.login)}</td><td>${fmtDate(a.addedAt)}</td>
-    <td>${me.isOwner ? `<button class="btn ghost sm" data-super-login="${i}">Manage</button>` : ''}</td></tr>`).join('');
+    <td>${me.isOwner ? `<button class="btn secondary sm" data-super-login="${i}">Manage</button>` : ''}</td></tr>`).join('');
   $('#supers-empty').classList.toggle('hidden', list.length > 0);
   $$('[data-super-login]').forEach(b => b.onclick = () => loginDialog('super', supersCache[+b.dataset.superLogin]));
 }
