@@ -147,8 +147,8 @@
 
   <nav class="tabs" id="tabs">
     <button data-view="search" class="active">Search</button>
-    <button data-view="add">Add worker</button>
-    <button data-view="mine">My workers</button>
+    <button data-view="add" class="owner-only">Add worker</button>
+    <button data-view="mine" class="owner-only">My workers</button>
     <button data-view="owners" class="super-only hidden">Factory owners</button>
     <button data-view="log" class="super-only hidden">Activity log</button>
   </nav>
@@ -417,6 +417,7 @@ async function signedIn(credential) {
   $('#app').classList.remove('hidden');
   $('#who').textContent = me.factoryName + ' · ' + me.email;
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
+  $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
   showView('search');
   refreshBell();
   clearInterval(bellTimer);
@@ -450,8 +451,8 @@ function renderWorker(v) {
   if (!v.found) {
     box.innerHTML = `<div class="card"><h3>No worker found</h3>
       <p class="muted">The registry has no worker with Aadhaar ${mask(lastAadhaar.slice(-4))}.</p>
-      <button class="btn" id="wv-add-new">Add this worker to my factory</button></div>`;
-    $('#wv-add-new').onclick = () => openWorkerForm('add', null, lastAadhaar);
+      ${me.role === 'superadmin' ? '' : '<button class="btn" id="wv-add-new">Add this worker to my factory</button>'}</div>`;
+    if ($('#wv-add-new')) $('#wv-add-new').onclick = () => openWorkerForm('add', null, lastAadhaar);
     return;
   }
   const w = v.worker, a = v.active, can = v.can;
@@ -466,7 +467,7 @@ function renderWorker(v) {
   if (can.remark) actions.push('<button class="btn secondary" data-act="remark">Add remark</button>');
   if (can.unlink) actions.push('<button class="btn secondary" data-act="unlink">Unlink worker</button>');
   if (can.forceUnlink) actions.push('<button class="btn danger" data-act="force">Force unlink</button>');
-  if (can.link) actions.push('<button class="btn" data-act="link">Link to my factory</button>');
+  if (can.link && me.role !== 'superadmin') actions.push('<button class="btn" data-act="link">Link to my factory</button>');
   if (can.request && me.role !== 'superadmin') actions.push('<button class="btn" data-act="request">Request this worker</button>');
   if (v.myRequest) actions.push('<button class="btn secondary" data-act="cancel">Cancel my request</button>');
 
