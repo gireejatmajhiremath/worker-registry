@@ -273,7 +273,7 @@
       <div class="card">
         <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Owner</th><th>Aadhaar</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
         </table></div>
       </div>
@@ -867,9 +867,10 @@ function renderOwners() {
   $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
     <td><b>${esc(a.ownerName)}</b>
       <br><span class="small">Mobile: ${a.phone ? esc(a.phone) : '<span class="muted">not given</span>'}</span>
-      <br><span class="small">Aadhaar: ${a.ownerAadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.ownerAadhaar)) + '</b>'
-        : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + ' <span style="color:var(--warn)">(full number not stored yet: enter it once in Edit)</span>'
-        : '<span class="muted">not given</span>'}</span></td>
+      </td>
+    <td style="white-space:nowrap">${a.ownerAadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.ownerAadhaar)) + '</b>'
+        : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + '<br><span class="small" style="color:var(--warn);white-space:normal">Full number not stored yet.<br>Enter it once in Edit.</span>'
+        : '<span class="muted small">Not given</span>'}</td>
     <td>${esc(a.factoryName)}<br><span class="small">Type: ${a.factoryType ? esc(a.factoryType) : '<span class="muted">not given</span>'}</span>
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${esc(a.email)}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
