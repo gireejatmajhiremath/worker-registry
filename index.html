@@ -208,7 +208,7 @@
         <h2>Find a worker</h2>
         <p class="muted small">Enter the 12-digit Aadhaar number. You see the worker's details, work history, and remarks from all factories.</p>
         <form id="search-form" class="search-row" autocomplete="off">
-          <input id="search-aadhaar" inputmode="numeric" placeholder="1234 5678 9012" maxlength="14" required>
+          <input id="search-aadhaar" inputmode="numeric" placeholder="12 digits, for example 999900001119" maxlength="12" autocomplete="off" required>
           <button class="btn" type="submit">Search</button>
         </form>
         <div id="search-hint" class="hint small"></div>
@@ -226,7 +226,7 @@
           <div class="grid">
             <div class="field">
               <label for="wf-aadhaar">Aadhaar number *</label>
-              <input id="wf-aadhaar" name="aadhaar" inputmode="numeric" maxlength="14" placeholder="1234 5678 9012">
+              <input id="wf-aadhaar" name="aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="12 digits">
               <div id="wf-aadhaar-hint" class="hint"></div>
             </div>
           </div>
@@ -298,7 +298,7 @@
         <h2>Activity log</h2>
         <p class="muted small">Shows who searched for which worker, and all other changes. Newest first, up to 500 rows.</p>
         <form id="log-form" class="filters">
-          <div><label for="log-aadhaar">Worker Aadhaar</label><input id="log-aadhaar" inputmode="numeric" maxlength="14" placeholder="Optional"></div>
+          <div><label for="log-aadhaar">Worker Aadhaar</label><input id="log-aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Optional, 12 digits"></div>
           <div><label for="log-email">Owner email</label><input id="log-email" placeholder="Optional"></div>
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
@@ -383,15 +383,39 @@ function aadhaarOk(n) {
   return c === 0;
 }
 // Format as "1234 5678 9012" while typing and show a hint.
+// Aadhaar fields: digits only, 12 at most. No spaces, letters or other characters,
+// also when the user pastes text such as "1234 5678 9012" or "UID: 1234-5678-9012".
 function wireAadhaarInput(input, hintEl) {
-  input.addEventListener('input', () => {
-    const n = digits(input.value).slice(0, 12);
-    input.value = n.replace(/(\d{4})(?=\d)/g, '$1 ');
+  const showHint = () => {
     if (!hintEl) return;
+    const n = input.value;
     if (n.length < 12) { hintEl.textContent = n.length ? (12 - n.length) + ' more digits' : ''; hintEl.className = 'hint small'; }
     else if (aadhaarOk(n)) { hintEl.textContent = '✓ Valid Aadhaar number'; hintEl.className = 'hint small good'; }
     else { hintEl.textContent = '✗ This is not a valid Aadhaar number. Check the digits.'; hintEl.className = 'hint small bad'; }
+  };
+  // Paste: keep only the digits of the pasted text, put them at the cursor, cut at 12.
+  input.addEventListener('paste', e => {
+    e.preventDefault();
+    const pasted = digits((e.clipboardData || window.clipboardData).getData('text'));
+    const v = input.value, a = input.selectionStart ?? v.length, b = input.selectionEnd ?? v.length;
+    const room = 12 - (v.length - (b - a));
+    const add = pasted.slice(0, Math.max(0, room));
+    input.value = v.slice(0, a) + add + v.slice(b);
+    input.setSelectionRange(a + add.length, a + add.length);
+    showHint();
   });
+  // Typing, drag-and-drop, autofill: remove anything that is not a digit, keep the cursor in place.
+  input.addEventListener('input', () => {
+    const v = input.value, pos = input.selectionStart ?? v.length;
+    const clean = digits(v).slice(0, 12);
+    if (clean !== v) {
+      const before = digits(v.slice(0, pos)).length;
+      input.value = clean;
+      input.setSelectionRange(Math.min(before, clean.length), Math.min(before, clean.length));
+    }
+    showHint();
+  });
+  showHint();
 }
 
 /* ---------- State ---------- */
@@ -891,7 +915,8 @@ function ownerDialog(a) {
       <div><label>Factory type</label><input name="factoryType" list="factory-types" maxlength="100" value="${esc(a.factoryType)}" placeholder="for example Textile">
         <datalist id="factory-types">${FACTORY_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
       <div><label>Owner Aadhaar</label>
-        <input name="ownerAadhaar" inputmode="numeric" maxlength="14" value="${esc(fmtAadhaar(a.ownerAadhaar))}" placeholder="12 digits">
+        <input name="ownerAadhaar" id="owner-aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(a.ownerAadhaar || '')}" placeholder="12 digits">
+        <div class="hint small" id="owner-aadhaar-hint"></div>
         ${!a.ownerAadhaar && a.ownerAadhaarLast4 ? `<p class="small" style="color:var(--warn);margin:4px 0 0">Saved before full numbers were kept: only the last 4 digits (${esc(a.ownerAadhaarLast4)}) are known. Enter the full number once and save.</p>` : ''}</div>
       </div>
       ${isNew ? `<label style="margin-top:10px">User ID for password login (optional)</label>
@@ -909,6 +934,7 @@ function ownerDialog(a) {
       if (res.login) setTimeout(() => showTempPassword(res.login, 'Login created for ' + f.ownerName, true), 50);
     },
   });
+  wireAadhaarInput($('#owner-aadhaar'), $('#owner-aadhaar-hint'));
 }
 
 /* ---------- Super admins ---------- */
