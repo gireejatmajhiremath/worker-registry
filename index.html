@@ -230,7 +230,7 @@
         <div id="wl-result" class="hidden" style="margin-top:12px">
           <p id="wl-summary" class="small muted" style="margin:0 0 6px"></p>
           <div class="table-wrap"><table>
-            <thead><tr><th>Worker</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
+            <thead><tr><th>Worker</th><th>Mobile</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
             <tbody id="wl-body"></tbody>
           </table></div>
         </div>
@@ -283,7 +283,7 @@
             <select id="mine-status"><option value="ACTIVE">Current workers</option><option value="ENDED">Past workers</option><option value="">All</option></select></div>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Aadhaar</th><th>Phone</th><th>Status</th></tr></thead>
+          <thead><tr><th>Name</th><th>Aadhaar</th><th>Mobile</th><th>Status</th></tr></thead>
           <tbody id="mine-body"></tbody>
         </table></div>
         <p id="mine-empty" class="muted hidden">No workers yet.</p>
@@ -738,7 +738,8 @@ function renderWorkerList(r) {
     r.total > list.length ? `${r.total} workers found. The first ${list.length} are shown: type more to narrow the search.` :
     `${r.total} worker${r.total === 1 ? '' : 's'} found.`;
   $('#wl-body').innerHTML = list.map(w => `<tr>
-    <td><b>${esc(w.name)}</b>${w.phone ? '<br><span class="small muted">' + esc(w.phone) + '</span>' : ''}</td>
+    <td><b>${esc(w.name)}</b></td>
+    <td style="white-space:nowrap">${w.phone ? esc(w.phone) : '<span class="muted small">Not given</span>'}</td>
     <td style="white-space:nowrap">${mask(w.last4)}</td>
     <td>${w.assigned ? (w.mine ? '<span class="pill ok">Your worker</span>' : '<span class="pill">Assigned</span>') : '<span class="pill ok">Available to link</span>'}</td>
     <td>${w.assigned ? esc(w.factoryName) + '<br><span class="small muted">' + esc(w.ownerName) + (w.since ? ' · since ' + fmtDate(w.since) : '') + '</span>' : '<span class="muted small">None</span>'}</td>
