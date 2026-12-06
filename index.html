@@ -522,8 +522,9 @@ const ratingSelect = (name = 'rating', val = '') =>
 function jwtExp(t) {
   try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch (e) { return 0; }
 }
-async function rawCall(body) {
-  setBusy(true);
+// quiet = true: a background call (the bell check every 2 minutes). It does not show the gray loading layer.
+async function rawCall(body, quiet = false) {
+  if (!quiet) setBusy(true);
   try {
     let res;
     try {
@@ -531,13 +532,13 @@ async function rawCall(body) {
         body: JSON.stringify(body) });
     } catch (e) { throw new Error('No connection to the server. Check your internet and try again.'); }
     return await res.json();
-  } finally { setBusy(false); }
+  } finally { if (!quiet) setBusy(false); }
 }
-async function api(action, payload = {}) {
+async function api(action, payload = {}, quiet = false) {
   if (!token) { signOut('Please log in.'); throw new Error('Please log in.'); }
   if (authMode === 'google' && jwtExp(token) < Date.now() + 30000) { signOut('Your session has ended. Please sign in again.'); throw new Error('Please sign in again.'); }
   const auth = authMode === 'password' ? { sessionToken: token } : { idToken: token };
-  const j = await rawCall({ action, payload, ...auth });
+  const j = await rawCall({ action, payload, ...auth }, quiet);
   if (!j.ok) {
     if (j.error.startsWith('SESSION_EXPIRED')) signOut(j.error.replace('SESSION_EXPIRED: ', ''));
     if (j.error.startsWith('NOT_ADMIN')) signOut(j.error.replace('NOT_ADMIN: ', ''));
@@ -638,7 +639,7 @@ async function enterApp() {
   showView('search');
   refreshBell();
   clearInterval(bellTimer);
-  bellTimer = setInterval(() => { if (!document.hidden) refreshBell(); }, 120000);
+  bellTimer = setInterval(() => { if (!document.hidden) refreshBell(true); }, 120000);
 }
 function signOut(msg) {
   token = null; me = null; authMode = null;
@@ -868,8 +869,8 @@ function renderMine() {
 }
 
 /* ---------- Bell ---------- */
-async function refreshBell() {
-  try { bellData = await api('notifications'); } catch (e) { return; }
+async function refreshBell(quiet = false) {
+  try { bellData = await api('notifications', {}, quiet); } catch (e) { return; }
   const b = $('#bell-badge');
   b.textContent = bellData.unread > 99 ? '99+' : bellData.unread;
   b.classList.toggle('hidden', !bellData.unread);
