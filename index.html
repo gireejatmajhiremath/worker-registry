@@ -105,6 +105,7 @@
   .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
   .btn.block { width: 100%; justify-content: center; }
   .mono { font-family: ui-monospace, Consolas, monospace; font-size: 18px; letter-spacing: .05em; }
+  .mono-sm { font-family: ui-monospace, Consolas, monospace; letter-spacing: .03em; }
 
   /* Dialog, toast, busy bar */
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(520px, calc(100vw - 24px)); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
@@ -272,7 +273,7 @@
       <div class="card">
         <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Password login</th><th>Workers</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Owner</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
         </table></div>
       </div>
@@ -856,14 +857,22 @@ async function toggleBell(ev) {
 
 /* ---------- Factory owners (super admin) ---------- */
 let ownersCache = [];
+const FACTORY_TYPES = ['Textile', 'Powerloom', 'Garment', 'Spinning', 'Dyeing and printing', 'Engineering', 'Foundry',
+  'Plastic', 'Chemical', 'Food processing', 'Packaging', 'Furniture', 'Construction', 'Other'];
+const fmtAadhaar = n => String(n || '').replace(/(\d{4})(?=\d)/g, '$1 ');
 async function loadOwners() {
   try { ownersCache = await api('listAdmins'); renderOwners(); } catch (e) { toast(e.message, true); }
 }
 function renderOwners() {
   $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
-    <td><b>${esc(a.ownerName)}</b><br><span class="small muted">${esc(a.phone)}</span></td>
-    <td>${esc(a.factoryName)}<br><span class="small muted">${esc(a.factoryAddress)}</span></td>
-    <td>${esc(a.email)}</td><td>${loginCell(a.login)}</td><td>${a.activeWorkers}</td>
+    <td><b>${esc(a.ownerName)}</b>
+      <br><span class="small">Mobile: ${a.phone ? esc(a.phone) : '<span class="muted">not given</span>'}</span>
+      <br><span class="small">Aadhaar: ${a.ownerAadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.ownerAadhaar)) + '</b>'
+        : a.ownerAadhaarLast4 ? esc(mask(a.ownerAadhaarLast4)) + ' <span class="muted">(enter again once in Edit to see the full number)</span>'
+        : '<span class="muted">not given</span>'}</span></td>
+    <td>${esc(a.factoryName)}<br><span class="small">Type: ${a.factoryType ? esc(a.factoryType) : '<span class="muted">not given</span>'}</span>
+      <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
+    <td>${esc(a.email)}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
     <td><button class="btn ghost sm" data-owner="${i}">Edit</button><button class="btn ghost sm" data-owner-login="${i}">Login</button></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
@@ -877,8 +886,10 @@ function ownerDialog(a) {
       <div><label>Google email *</label><input name="email" type="email" required value="${esc(a.email)}" ${isNew ? '' : 'readonly'}></div>
       <div><label>Owner name *</label><input name="ownerName" required value="${esc(a.ownerName)}"></div>
       <div><label>Factory name *</label><input name="factoryName" required value="${esc(a.factoryName)}"></div>
-      <div><label>Phone</label><input name="phone" value="${esc(a.phone)}"></div>
-      <div><label>Owner Aadhaar ${a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
+      <div><label>Mobile number</label><input name="phone" inputmode="tel" maxlength="20" value="${esc(a.phone)}"></div>
+      <div><label>Factory type</label><input name="factoryType" list="factory-types" maxlength="100" value="${esc(a.factoryType)}" placeholder="for example Textile">
+        <datalist id="factory-types">${FACTORY_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+      <div><label>Owner Aadhaar ${a.ownerAadhaar ? '(saved: ' + esc(fmtAadhaar(a.ownerAadhaar)) + ')' : a.ownerAadhaarLast4 ? '(saved: ' + mask(a.ownerAadhaarLast4) + ')' : ''}</label>
         <input name="ownerAadhaar" inputmode="numeric" maxlength="14" placeholder="${a.ownerAadhaarLast4 ? 'Leave empty to keep' : '12 digits'}"></div>
       </div>
       ${isNew ? `<label style="margin-top:10px">User ID for password login (optional)</label>
@@ -893,7 +904,7 @@ function ownerDialog(a) {
       const res = await api('saveAdmin', { ...f, ownerAadhaar: digits(f.ownerAadhaar) });
       ownersCache = res.admins; renderOwners();
       toast(res.unlinked ? `Owner stopped. ${res.unlinked} workers unlinked.` : 'Owner saved.');
-      if (res.login) setTimeout(() => showTempPassword(res.login, 'Login created for ' + f.ownerName), 50);
+      if (res.login) setTimeout(() => showTempPassword(res.login, 'Login created for ' + f.ownerName, true), 50);
     },
   });
 }
@@ -913,9 +924,11 @@ function renderSupers(list) {
 }
 
 /* ---------- Password login management ---------- */
-function loginCell(l) {
+function loginCell(l, withPassword) {
   if (!l || !l.userId) return '<span class="muted small">None</span>';
-  return `<b>${esc(l.userId)}</b>${l.locked ? ' <span class="pill bad">Locked</span>' : ''}${l.mustChange ? ' <span class="pill">New password pending</span>' : ''}
+  const pw = !withPassword ? '' : l.password ? `<br><span class="small">Password: <b class="mono-sm">${esc(l.password)}</b></span>`
+    : '<br><span class="small muted">Password: set before this change. Use Login → Reset password once.</span>';
+  return `<span class="small">User ID:</span> <b>${esc(l.userId)}</b>${pw}${l.locked ? ' <span class="pill bad">Locked</span>' : ''}${l.mustChange ? ' <span class="pill">New password pending</span>' : ''}
     <br><span class="small muted">${l.lastLogin ? 'Last login ' + fmtDateTime(l.lastLogin) : 'Never logged in'}</span>`;
 }
 function reloadLoginList(kind) { if (kind === 'super') loadSupers(); else loadOwners(); }
@@ -927,7 +940,7 @@ function showTempPassword(r, title, viewable) {
       <div class="kv"><div><span>User ID</span><b class="mono">${esc(r.userId)}</b></div>
       <div><span>Temporary password</span><b class="mono">${esc(r.tempPassword)}</b></div></div>
       <button type="button" class="btn secondary sm" id="copy-login" style="margin-top:10px">Copy both</button>
-      <p class="small" style="color:var(--warn)">${viewable ? 'You can see this password again in Manage → Show password.' : 'This password shows only once.'} The person must set a new password at first login.</p>`,
+      <p class="small" style="color:var(--warn)">${viewable ? 'You can see this password again later in the list (Login or Manage → Show password).' : 'This password shows only once.'} The person must set a new password at first login.</p>`,
     onSubmit: async () => {},
   });
   $('#dlg-cancel').classList.add('hidden');
@@ -938,13 +951,14 @@ function showTempPassword(r, title, viewable) {
 function loginDialog(kind, a) {
   const name = a.ownerName || a.name || a.email, l = a.login || {};
   const manageSuper = kind === 'super' && me.isOwner;
+  const canSeePassword = kind === 'owner' || manageSuper;
   const loginPart = l.userId ? `
       <div class="kv"><div><span>User ID</span><b>${esc(l.userId)}</b></div>
         <div><span>Last login</span><b>${l.lastLogin ? fmtDateTime(l.lastLogin) : 'Never'}</b></div>
         <div><span>Status</span><b>${l.locked ? 'Locked (too many wrong passwords)' : 'Not locked'}${l.mustChange ? ', new password pending' : ''}</b></div></div>
-      ${manageSuper ? `<div class="kv" style="margin-top:8px"><div><span>Password</span><b class="mono" id="la-pw">••••••••••</b></div></div>
+      ${canSeePassword ? `<div class="kv" style="margin-top:8px"><div><span>Password</span><b class="mono" id="la-pw">••••••••••</b></div></div>
       <div class="row-actions"><button type="button" class="btn secondary sm" id="la-show">Show password</button></div>
-      <p class="small muted">Only you (the super duper admin) can see this. Each view is written to the Activity log.</p>`
+      <p class="small muted">${kind === 'super' ? 'Only you (the super duper admin) can see this.' : 'Super admins can see this.'} Each view is written to the Activity log.</p>`
       : `<p class="small muted">Passwords are never shown. They are stored only in a protected one-way form. To give a new password, use Reset password.</p>`}
       <div class="row-actions">
         <button type="button" class="btn secondary sm" id="la-reset">Reset password</button>
@@ -975,16 +989,16 @@ function loginDialog(kind, a) {
   on('#la-create', async () => {
     const r = await api('createLogin', { kind, email: a.email, userId: $('#la-userid').value });
     reloadLoginList(kind);
-    showTempPassword(r, 'Login created for ' + name, kind === 'super');
+    showTempPassword(r, 'Login created for ' + name, true);
   });
   on('#la-reset', async () => {
     const r = await api('resetPassword', { kind, email: a.email });
     reloadLoginList(kind);
-    showTempPassword(r, 'New temporary password for ' + name, kind === 'super');
+    showTempPassword(r, 'New temporary password for ' + name, true);
   });
   on('#la-show', async () => {
     if ($('#la-show').dataset.shown) { $('#la-pw').textContent = '••••••••••'; $('#la-show').textContent = 'Show password'; delete $('#la-show').dataset.shown; return; }
-    const r = await api('viewPassword', { email: a.email });
+    const r = await api('viewPassword', { kind, email: a.email });
     $('#la-pw').textContent = r.password; $('#la-show').textContent = 'Hide password'; $('#la-show').dataset.shown = '1';
   });
   on('#la-unlock', async () => {
