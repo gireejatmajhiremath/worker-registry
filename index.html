@@ -1072,7 +1072,7 @@ function renderOwners() {
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${a.email ? esc(a.email) : '<span class="muted small">No email</span>'}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
-    <td><div class="row-btns"><button class="btn secondary sm" data-owner="${i}">Edit</button><button class="btn secondary sm" data-owner-login="${i}">Login</button></div></td></tr>`).join('');
+    <td><div class="row-btns"><button class="btn secondary sm" data-owner="${i}">Edit</button><button class="btn secondary sm" data-owner-login="${i}">Login info</button></div></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
   $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
@@ -1136,7 +1136,7 @@ function renderSupers(list) {
 function loginCell(l, withPassword) {
   if (!l || !l.userId) return '<span class="muted small">None</span>';
   const pw = !withPassword ? '' : l.password ? `<br><span class="small">Password: <b class="mono-sm">${esc(l.password)}</b></span>`
-    : '<br><span class="small muted">Password: set before this change. Use Login → Reset password once.</span>';
+    : '<br><span class="small muted">Password: set before this change. Use Login info → Reset password once.</span>';
   return `<span class="small">User ID:</span> <b>${esc(l.userId)}</b>${pw}${l.locked ? ' <span class="pill bad">Locked</span>' : ''}${l.mustChange ? ' <span class="pill">New password pending</span>' : ''}
     <br><span class="small muted">${l.lastLogin ? 'Last login ' + fmtDateTime(l.lastLogin) : 'Never logged in'}</span>`;
 }
@@ -1149,7 +1149,7 @@ function showTempPassword(r, title, viewable) {
       <div class="kv"><div><span>User ID</span><b class="mono">${esc(r.userId)}</b></div>
       <div><span>Temporary password</span><b class="mono">${esc(r.tempPassword)}</b></div></div>
       <button type="button" class="btn secondary sm" id="copy-login" style="margin-top:10px">Copy both</button>
-      <p class="small" style="color:var(--warn)">${viewable ? 'You can see this password again later in the list (Login or Manage → Show password).' : 'This password shows only once.'} The person must set a new password at first login.</p>`,
+      <p class="small" style="color:var(--warn)">${viewable ? 'You can see this password again later in the list (Login info or Manage → Show password).' : 'This password shows only once.'} The person must set a new password at first login.</p>`,
     onSubmit: async () => {},
   });
   $('#dlg-cancel').classList.add('hidden');
