@@ -266,7 +266,8 @@
           <div class="field" style="margin-top:12px"><label for="wf-remark">First remark (optional)</label>
             <textarea id="wf-remark" name="remark" maxlength="1000" placeholder="Skills, behaviour, machine, notes..."></textarea></div>
           <label class="check" style="margin-top:12px"><input type="checkbox" name="consent" id="wf-consent">
-            The worker agrees that their details, work history, and remarks are stored and shown to other registered factories.</label>
+            The worker agrees that their details, work history, and remarks are stored and shown to other registered factories.
+            The worker also agrees that the full Aadhaar number is stored. Factories see only its last 4 digits.</label>
         </fieldset>
         <div class="row-actions">
           <button class="btn" type="submit" id="wf-submit">Save worker</button>
@@ -329,7 +330,7 @@
         <div class="worker-head"><h2>Super admins</h2><button class="btn hidden" id="super-new">Add super admin</button></div>
         <p class="muted small">Super admins sign in with Google, or with a user ID and password. They see the same pages as you, but only the super duper admin can add, edit, or remove super admins.</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Mobile</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Mobile</th><th>Aadhaar</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
           <tbody id="supers-body"></tbody>
         </table></div>
         <p id="supers-empty" class="muted hidden">No other super admins yet.</p>
@@ -349,7 +350,7 @@
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
               <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>OWNER_DELETE</option><option>WORKER_DELETE</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
               <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option>
-              <option>API_KEY_CREATE</option><option>API_KEY_DELETE</option><option>EXPORT</option></select></div>
+              <option>API_KEY_CREATE</option><option>API_KEY_DELETE</option><option>EXPORT</option><option>RATE_LIMIT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
         <div class="table-wrap"><table>
@@ -390,8 +391,7 @@
           link requests, notifications, factory types, API keys, sessions and the Activity log. It has every field, also the record IDs.
           Your own API key can get the same data with the action <code>exportAll</code>, or with filters: <code>exportRecords</code> and <code>exportLogs</code>.</p>
         <p class="small" style="color:var(--bad)"><b>The file contains everything without restriction</b>, also the current passwords
-          and full owner Aadhaar numbers. Keep it safe. Each export is written to the Activity log.</p>
-        <p class="small muted">Worker Aadhaar numbers show only the last 4 digits, because the full number is never stored.</p>
+          and the full Aadhaar numbers of workers, owners and super admins. Keep it safe. Each export is written to the Activity log.</p>
         <button class="btn" id="export-btn">Download Excel file</button>
         <p class="small muted" id="export-info"></p>
       </div>
@@ -628,7 +628,7 @@ async function api(action, payload = {}, quiet = false) {
     if (j.error.startsWith('SESSION_EXPIRED')) signOut(j.error.replace('SESSION_EXPIRED: ', ''));
     if (j.error.startsWith('NOT_ADMIN')) signOut(j.error.replace('NOT_ADMIN: ', ''));
     if (j.error.startsWith('MUST_CHANGE')) showChangePw(true);
-    throw new Error(j.error.replace(/^(SESSION_EXPIRED|NOT_ADMIN|MUST_CHANGE): /, ''));
+    throw new Error(j.error.replace(/^(SESSION_EXPIRED|NOT_ADMIN|MUST_CHANGE|RATE_LIMIT): /, ''));
   }
   return j.data;
 }
@@ -865,7 +865,8 @@ function renderWorker(v) {
   box.innerHTML = `
     <div class="card">
       <div class="worker-head"><div><h2 style="margin:0">${esc(w.Name)}</h2>
-        <div class="muted small">Aadhaar ${mask(w.aadhaarLast4)}</div></div>${status}</div>
+        <div class="muted small">Aadhaar ${w.aadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(w.aadhaar)) + '</b>' : mask(w.aadhaarLast4)}</div>
+        ${w.aadhaarStored ? '' : '<div class="small" style="color:var(--warn)">The full Aadhaar number is not stored yet. Search with the 12 digits once, or enter it in Edit.</div>'}</div>${status}</div>
       ${notices}
       <div class="row-actions">${actions.join('')}</div>
       ${details}
@@ -1009,7 +1010,7 @@ function openWorkerForm(mode, v, aadhaar) {
   $('#wf-sub').textContent = isEdit ? 'Aadhaar ' + mask(v.worker.aadhaarLast4).replace(/&[^;]+;/g, '') :
     mode === 'link' ? 'This worker is in the registry. Check the details, then save to link the worker to your factory.' :
     'The worker is linked to your factory after you save.';
-  $('#wf-aadhaar-box').classList.toggle('hidden', isEdit);
+  $('#wf-aadhaar-box').classList.toggle('hidden', isEdit && v.worker.aadhaarStored);
   $('#wf-link-box').classList.toggle('hidden', isEdit);
   $('#wf-aadhaar').value = aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, '$1 ') : '';
   $('#wf-aadhaar').dispatchEvent(new Event('input'));
@@ -1029,7 +1030,9 @@ async function submitWorkerForm(ev) {
   const btn = $('#wf-submit'); btn.disabled = true;
   try {
     if (formMode === 'edit') {
-      renderWorker(await api('updateWorker', { ...f, hash: formHash }));
+      const full = $('#wf-aadhaar-box').classList.contains('hidden') ? '' : digits(f.aadhaar);
+      if (!$('#wf-aadhaar-box').classList.contains('hidden') && !aadhaarOk(full)) throw new Error('Enter the valid 12-digit Aadhaar number of this worker.');
+      renderWorker(await api('updateWorker', { ...f, aadhaar: full, hash: formHash }));
       toast('Details saved.');
     } else {
       const n = digits(f.aadhaar);
@@ -1208,7 +1211,7 @@ async function ownerDialog(a) {
       <div><label>GST number (optional)</label>
         <input name="gstin" id="owner-gstin" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.gstin || '')}" placeholder="15 characters, for example 27AAPFU0939F1ZV">
         <div class="hint small" id="owner-gstin-hint"></div></div>
-      <div><label>Owner Aadhaar</label>
+      <div><label>Owner Aadhaar *</label>
         <input name="ownerAadhaar" id="owner-aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(a.ownerAadhaar || '')}" placeholder="12 digits">
         <div class="hint small" id="owner-aadhaar-hint"></div>
         ${!a.ownerAadhaar && a.ownerAadhaarLast4 ? `<p class="small" style="color:var(--warn);margin:4px 0 0">Saved before full numbers were kept: only the last 4 digits (${esc(a.ownerAadhaarLast4)}) are known. Enter the full number once and save.</p>` : ''}</div>
@@ -1221,7 +1224,7 @@ async function ownerDialog(a) {
         <option value="false" ${a.active ? '' : 'selected'}>Stopped</option></select>
       ${!isNew && a.active && a.activeWorkers ? `<p class="small" style="color:var(--bad)">If you stop this owner, the system unlinks all ${a.activeWorkers} of their workers.</p>` : ''}`,
     onSubmit: async f => {
-      if (f.ownerAadhaar && !aadhaarOk(digits(f.ownerAadhaar))) throw new Error('Owner Aadhaar number is not valid.');
+      if (!aadhaarOk(digits(f.ownerAadhaar))) throw new Error('Enter the valid 12-digit Aadhaar number of the owner.');
       const gst = cleanGst(f.gstin);
       if (gst && !gstinOk(gst)) throw new Error('GST number is not valid. It has 15 characters, for example 27AAPFU0939F1ZV.');
       if (isNew && !f.email.trim() && !(f.userId || '').trim()) throw new Error('Without an email, enter a user ID, so that the owner can log in.');
@@ -1269,7 +1272,9 @@ let supersCache = [];
 function renderSupers(list) {
   supersCache = list;
   $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td>
-    <td style="white-space:nowrap">${a.phone ? esc(a.phone) : `<span class="small" style="color:var(--warn)">Not given${me.isOwner ? '<br>Add it in Manage' : ''}</span>`}</td><td>${esc(a.email)}</td>
+    <td style="white-space:nowrap">${a.phone ? esc(a.phone) : `<span class="small" style="color:var(--warn)">Not given${me.isOwner ? '<br>Add it in Manage' : ''}</span>`}</td>
+    <td style="white-space:nowrap">${a.aadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(a.aadhaar)) + '</b>' : a.aadhaarLast4 ? mask(a.aadhaarLast4)
+        : `<span class="small" style="color:var(--warn)">Not given${me.isOwner ? '<br>Add it in Manage' : ''}</span>`}</td><td>${esc(a.email)}</td>
     <td>${loginCell(a.login)}</td><td>${fmtDate(a.addedAt)}</td>
     <td>${me.isOwner ? `<button class="btn secondary sm" data-super-login="${i}">Manage</button>` : ''}</td></tr>`).join('');
   $('#supers-empty').classList.toggle('hidden', list.length > 0);
@@ -1329,6 +1334,8 @@ function loginDialog(kind, a) {
       <div class="row-actions" style="align-items:flex-end">
         <div style="flex:1 1 200px"><label>Name *</label><input id="la-name" maxlength="100" value="${esc(a.name)}"></div>
         <div style="flex:1 1 160px"><label>Mobile number *</label><input id="la-phone" inputmode="numeric" maxlength="16" autocomplete="off" value="${esc(a.phone || '')}" placeholder="10 digits"></div>
+        <div style="flex:1 1 180px"><label>Aadhaar number *</label><input id="la-aadhaar" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(a.aadhaar || '')}" placeholder="12 digits">
+          <div class="hint small" id="la-aadhaar-hint"></div></div>
         <button type="button" class="btn secondary sm" id="la-rename">Save</button>
       </div>
       ${a.phone ? '' : '<p class="small" style="color:var(--warn);margin:4px 0 0">Mobile number is missing. Enter it and click Save.</p>'}
@@ -1365,10 +1372,13 @@ function loginDialog(kind, a) {
     toast(r.loggedOut + ' device(s) logged out.'); reloadLoginList(kind);
   });
   wireMobileInput($('#la-phone'));
+  if ($('#la-aadhaar')) wireAadhaarInput($('#la-aadhaar'), $('#la-aadhaar-hint'));
   on('#la-rename', async () => {
     const ph = mobileErr($('#la-phone').value);
     if (ph) throw new Error(ph);
-    renderSupers(await api('editSuperAdmin', { email: a.email, name: $('#la-name').value, phone: $('#la-phone').value }));
+    const n = digits($('#la-aadhaar').value);
+    if (!aadhaarOk(n)) throw new Error('Enter the valid 12-digit Aadhaar number of the super admin.');
+    renderSupers(await api('editSuperAdmin', { email: a.email, name: $('#la-name').value, phone: $('#la-phone').value, aadhaar: n }));
     $('#dlg').close(); toast('Super admin saved.');
   });
   on('#la-remove', async () => {
@@ -1387,6 +1397,8 @@ function superDialog() {
     body: `<p class="small muted">This person gets full super admin access. They can sign in with Google (this email), or with a user ID and password.</p>
       <label>Full name *</label><input name="name" required maxlength="100">
       <label style="margin-top:10px">Mobile number *</label><input name="phone" id="super-phone" required inputmode="numeric" maxlength="16" autocomplete="off" placeholder="10 digits, for example 9876543210">
+      <label style="margin-top:10px">Aadhaar number *</label><input name="aadhaar" id="super-aadhaar" required inputmode="numeric" maxlength="12" autocomplete="off" placeholder="12 digits">
+      <div class="hint small" id="super-aadhaar-hint"></div>
       <label style="margin-top:10px">Email *</label><input name="email" type="email" required maxlength="200" placeholder="name@gmail.com">
       <label style="margin-top:10px">User ID for password login (optional)</label>
       <input name="userId" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example sita.admin">
@@ -1394,13 +1406,15 @@ function superDialog() {
     onSubmit: async f => {
       const ph = mobileErr(f.phone);
       if (ph) throw new Error(ph);
-      const r = await api('addSuperAdmin', f);
+      if (!aadhaarOk(digits(f.aadhaar))) throw new Error('Enter the valid 12-digit Aadhaar number of the super admin.');
+      const r = await api('addSuperAdmin', { ...f, aadhaar: digits(f.aadhaar) });
       renderSupers(r.supers);
       toast('Super admin added.');
       if (r.login) setTimeout(() => showTempPassword(r.login, 'Login created for ' + f.name, true), 50);
     },
   });
   wireMobileInput($('#super-phone'));
+  wireAadhaarInput($('#super-aadhaar'), $('#super-aadhaar-hint'));
 }
 // Mobile number fields: digits only, max 10 (paste "+91 98765 43210" keeps 9876543210).
 function wireMobileInput(el) {
@@ -1505,7 +1519,7 @@ function renderApiHelp() {
     A('deleteWorker', '{"hash": "..."}', 'Delete a worker permanently.'),
     A('listAdmins', '{}', 'All factory owners with all details.'),
     A('saveAdmin', '{"email": "a@b.com", "ownerName": "...", "factoryName": "...", "phone": "...", "factoryType": "Textile", "state": "Karnataka", "district": "Belagavi", "userId": "ram.textiles"}',
-      'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. state and district are required (names from india-districts.json). Other fields: ownerAadhaar, gstin, factoryAddress.'),
+      'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. state and district are required (names from india-districts.json). ownerAadhaar (12 digits) is required if it is not stored yet. Other fields: gstin, factoryAddress. Only the super duper admin\'s key gets passwords and full Aadhaar numbers in the answer.'),
     A('deleteOwner', '{"key": "...", "deleteWorkers": false}', 'Delete an owner permanently (deleteWorkers true = also delete the linked workers).'),
     A('listFactoryTypes / addFactoryType / renameFactoryType / removeFactoryType', '{"name": "...", "oldName": "..."}', 'Manage factory types.'),
     A('createLogin / resetPassword / unlockLogin / forceLogout', '{"kind": "owner", "email": "<owner key>", "userId": "..."}', 'Manage owner password logins.'),
@@ -1513,8 +1527,8 @@ function renderApiHelp() {
     A('listSuperAdmins', '{}', 'All super admins.'),
   ];
   const boss = [
-    A('addSuperAdmin / editSuperAdmin / removeSuperAdmin', '{"email": "...", "name": "...", "phone": "9876543210"}', 'Manage super admins.'),
-    A('exportAll', '{}', 'All data of all tabs, also passwords and full owner Aadhaar. Keep the answer and this key safe.'),
+    A('addSuperAdmin / editSuperAdmin / removeSuperAdmin', '{"email": "...", "name": "...", "phone": "9876543210", "aadhaar": "999900003331"}', 'Manage super admins. The full Aadhaar number is required.'),
+    A('exportAll', '{}', 'All data of all tabs, also passwords and all full Aadhaar numbers. Keep the answer and this key safe.'),
     A('exportRecords', '{"tabs": ["Workers"], "from": "2026-12-01", "to": "2026-12-31", "where": {"State": "Karnataka"}}',
       'Export records with filters. tabs: Super admins, Factory owners, Workers, Work history, Remarks, Link requests, Notifications, Factory types, API keys, Sessions (empty = all). Filters, all optional: from, to, dateColumn, aadhaar, where (equal, also a list of values), contains (part of the text), q (text in any column). Column names = the headers in the answer.'),
     A('exportLogs', '{"from": "2026-12-01", "where": {"Action": ["SEARCH", "EXPORT"]}, "contains": {"Email": "gmail"}}',
@@ -1531,7 +1545,8 @@ function renderApiHelp() {
     <p class="small muted">Use <code>curl -L</code> (or follow redirects in your program): Google answers with a redirect.
       All website rules apply (for example the 12-digit Aadhaar check). Every action is written to the Activity log with the start of the key.
       These actions work only on the website: create or delete keys, change or view passwords.
-      The server handles about 30 requests at the same moment, shared with the website: do not send many requests at once.</p>
+      The server handles about 30 requests at the same moment, shared with the website: do not send many requests at once.
+      ${me.isOwner ? 'You have no request limit.' : 'Limits: 60 requests in 1 minute, 300 searches or opened workers in 1 hour' + (me.role === 'superadmin' ? ', 20 deletes in 1 hour' : '') + '. Over the limit you get a RATE_LIMIT error: wait and try again.'}</p>
     <h4 style="margin:14px 0 6px">Actions you can use</h4>
     <div class="table-wrap"><table><thead><tr><th>Action</th><th>Example payload</th><th>What it does</th></tr></thead><tbody>
       ${list.map(a => `<tr><td><b class="mono-sm">${esc(a.name)}</b></td><td><code class="small" style="word-break:break-all">${esc(a.payload)}</code></td><td class="small">${esc(a.text)}</td></tr>`).join('')}
