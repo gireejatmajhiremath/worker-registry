@@ -218,14 +218,14 @@
     <section id="view-search">
       <div class="card">
         <h2>Find a worker</h2>
-        <p class="muted small">Type a name, mobile number, the last 4 Aadhaar digits, or a factory name. Or type the full 12-digit Aadhaar number to find one exact worker. Then click Search.</p>
+        <p class="muted small">Type a name, mobile number, the last 4 Aadhaar digits, a factory name, or a district or state. Or type the full 12-digit Aadhaar number to find one exact worker. Then click Search.</p>
         <div class="chips" id="wl-chips">
           <button type="button" class="chip active" data-f="all">All</button>
           <button type="button" class="chip" data-f="assigned">Assigned to a factory</button>
           <button type="button" class="chip" data-f="available">Available to link</button>
         </div>
         <form id="search-form" class="search-row" autocomplete="off" style="margin-top:10px">
-          <input id="search-q" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name, mobile, last 4 digits, factory, or full Aadhaar">
+          <input id="search-q" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name, mobile, last 4 digits, factory, district, or full Aadhaar">
           <button class="btn" type="submit">Search</button>
         </form>
         <div id="search-hint" class="hint small"></div>
@@ -296,6 +296,9 @@
     <section id="view-owners" class="hidden">
       <div class="card">
         <div class="worker-head"><h2>Factory owners</h2><button class="btn" id="owner-new">Add owner</button></div>
+        <div class="filters">
+          <div><label for="owners-state">State</label><select id="owners-state"><option value="">All states</option></select></div>
+        </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Owner</th><th>Aadhaar</th><th>GST number</th><th>Factory</th><th>Email</th><th>Login ID and password</th><th>Workers</th><th>Status</th><th></th></tr></thead>
           <tbody id="owners-body"></tbody>
@@ -424,6 +427,8 @@ const WORKER_FIELDS = [
   { group: 'Personal details', key: 'Gender', label: 'Gender', type: 'select', options: ['', 'Male', 'Female', 'Other'] },
   { group: 'Personal details', key: 'Phone', label: 'Mobile number', type: 'tel', placeholder: '10 digits' },
   { group: 'Personal details', key: 'Address', label: 'Home address', type: 'textarea' },
+  { group: 'Location', key: 'State', label: 'State', type: 'state' },
+  { group: 'Location', key: 'District', label: 'District', type: 'district' },
   { group: 'Bank details', key: 'BankName', label: 'Bank name' },
   { group: 'Bank details', key: 'AccountHolder', label: 'Account holder name' },
   { group: 'Bank details', key: 'AccountNumber', label: 'Account number', inputmode: 'numeric' },
@@ -711,7 +716,7 @@ async function enterApp() {
       logOut('You were logged out after ' + me.idleMinutes + ' minutes with no activity.');
     }
   }, 20000);
-  $('#who').textContent = me.factoryName + (showEmail(me.email) ? ' · ' + me.email : '');
+  $('#who').textContent = me.factoryName + (me.district ? ' · ' + placeText(me.district, me.state) : '') + (showEmail(me.email) ? ' · ' + me.email : '');
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
   $$('.boss-only').forEach(el => el.classList.toggle('hidden', !me.isOwner));
@@ -779,11 +784,11 @@ function renderWorkerList(r) {
     r.total > list.length ? `${r.total} workers found. The first ${list.length} are shown: type more to narrow the search.` :
     `${r.total} worker${r.total === 1 ? '' : 's'} found.`;
   $('#wl-body').innerHTML = list.map(w => `<tr>
-    <td><b>${esc(w.name)}</b></td>
+    <td><b>${esc(w.name)}</b>${w.district ? '<br><span class="small muted">' + esc(placeText(w.district, w.state)) + '</span>' : ''}</td>
     <td style="white-space:nowrap">${w.phone ? esc(w.phone) : '<span class="muted small">Not given</span>'}</td>
     <td style="white-space:nowrap">${mask(w.last4)}</td>
     <td>${w.assigned ? (w.mine ? '<span class="pill ok">Your worker</span>' : '<span class="pill">Assigned</span>') : '<span class="pill ok">Available to link</span>'}</td>
-    <td>${w.assigned ? esc(w.factoryName) + '<br><span class="small muted">' + esc(w.ownerName) + (w.since ? ' · since ' + fmtDate(w.since) : '') + '</span>' : '<span class="muted small">None</span>'}</td>
+    <td>${w.assigned ? esc(w.factoryName) + (w.factoryDistrict ? ' <span class="small muted">· ' + esc(placeText(w.factoryDistrict, w.factoryState)) + '</span>' : '') + '<br><span class="small muted">' + esc(w.ownerName) + (w.since ? ' · since ' + fmtDate(w.since) : '') + '</span>' : '<span class="muted small">None</span>'}</td>
     <td><button class="btn secondary sm" data-wl="${esc(w.hash)}">View</button></td></tr>`).join('');
   $('#wl-result').classList.remove('hidden');
   $$('[data-wl]').forEach(b => b.onclick = () => openWorkerByHash(b.dataset.wl, true));
@@ -839,7 +844,7 @@ function renderWorker(v) {
 
   const endLabel = { UNLINKED: 'Unlinked by owner', TRANSFERRED: 'Transferred', FORCED: 'Unlinked by super admin', OWNER_DEACTIVATED: 'Owner deactivated', OWNER_DELETED: 'Owner deleted' };
   const history = v.links.length ? '<ul class="timeline">' + v.links.map(l => `<li class="${l.status === 'ACTIVE' ? 'active' : ''}">
-      <b>${esc(l.factoryName)}</b> <span class="muted">· ${esc(l.ownerName)}${l.ownerAadhaarLast4 ? ' · Owner Aadhaar ' + mask(l.ownerAadhaarLast4) : ''}</span><br>
+      <b>${esc(l.factoryName)}</b>${l.factoryDistrict ? ' <span class="muted">(' + esc(placeText(l.factoryDistrict, l.factoryState)) + ')</span>' : ''} <span class="muted">· ${esc(l.ownerName)}${l.ownerAadhaarLast4 ? ' · Owner Aadhaar ' + mask(l.ownerAadhaarLast4) : ''}</span><br>
       ${fmtDate(l.startDate)} – ${l.status === 'ACTIVE' ? '<b>now</b>' : fmtDate(l.endDate)}
       ${l.status !== 'ACTIVE' ? `<div class="small muted">${l.endType === 'TRANSFERRED' ? esc(l.endReason || 'Transferred') : esc(endLabel[l.endType] || l.endType) + (l.endReason ? ': ' + esc(l.endReason) : '')}</div>` : ''}
     </li>`).join('') + '</ul>' : '<p class="muted">No work history.</p>';
@@ -941,6 +946,40 @@ function deleteRemark(id) {
   });
 }
 
+/* ---------- States and districts (list file india-districts.json on this website, decided 2026-12-12) ---------- */
+let placesPromise = null;
+function getPlaces() {
+  if (!placesPromise) {
+    placesPromise = fetch('india-districts.json', { cache: 'no-cache' })
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(d => d.states)
+      .catch(() => { placesPromise = null; throw new Error('Could not load the list of states and districts. Check the internet connection and try again.'); });
+  }
+  return placesPromise;
+}
+function placeOptions(list, current, word) {
+  let html = `<option value="">Select ${word}</option>` + list.map(n => `<option ${n === current ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  if (current && !list.includes(current)) html += `<option selected value="${esc(current)}">${esc(current)} (not in list)</option>`;
+  return html;
+}
+// Fill the state drop-down and the district drop-down. The district list always follows the chosen state.
+function wirePlaceSelects(stateEl, distEl, states, state, district) {
+  stateEl.innerHTML = placeOptions(states.map(x => x.state), state, 'a state');
+  const fillDistricts = current => {
+    const st = states.find(x => x.state === stateEl.value);
+    distEl.innerHTML = stateEl.value ? placeOptions(st ? st.districts : [], current, 'a district') : '<option value="">Select a state first</option>';
+    distEl.disabled = !stateEl.value;
+  };
+  stateEl.onchange = () => fillDistricts('');
+  fillDistricts(district);
+}
+// The list could not be loaded: keep only the saved values, so a save does not clear them.
+function keepPlaceSelects(stateEl, distEl, state, district) {
+  stateEl.innerHTML = `<option value="${esc(state)}">${esc(state || 'List not loaded')}</option>`;
+  distEl.innerHTML = `<option value="${esc(district)}">${esc(district || 'List not loaded')}</option>`;
+}
+const placeText = (district, state) => [district, state].filter(Boolean).join(', ');
+
 /* ---------- Add / edit worker form ---------- */
 function buildWorkerFields() {
   const groups = {};
@@ -950,6 +989,7 @@ function buildWorkerFields() {
       const id = 'wf-' + f.key, req = f.required ? ' required' : '', lab = `<label for="${id}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
       let input;
       if (f.type === 'select') input = `<select id="${id}" name="${f.key}">${f.options.map(o => `<option value="${esc(o)}">${esc(o || 'Select')}</option>`).join('')}</select>`;
+      else if (f.type === 'state' || f.type === 'district') input = `<select id="${id}" name="${f.key}"></select>`;
       else if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.key}" maxlength="300"></textarea>`;
       else input = `<input id="${id}" name="${f.key}" type="${f.type || 'text'}"${f.inputmode ? ` inputmode="${f.inputmode}"` : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${req}>`;
       return `<div class="field">${lab}${input}</div>`;
@@ -972,7 +1012,13 @@ function openWorkerForm(mode, v, aadhaar) {
   $('#wf-link-box').classList.toggle('hidden', isEdit);
   $('#wf-aadhaar').value = aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, '$1 ') : '';
   $('#wf-aadhaar').dispatchEvent(new Event('input'));
-  if (v) WORKER_FIELDS.forEach(f => { const el = $('#wf-' + f.key); if (el) el.value = v.worker[f.key] || ''; });
+  if (v) WORKER_FIELDS.forEach(f => { const el = $('#wf-' + f.key); if (el && f.type !== 'state' && f.type !== 'district') el.value = v.worker[f.key] || ''; });
+  // Location: the worker's saved place; for a new worker (or one with no place), the factory's place.
+  const hasPlace = v && v.worker.State;
+  const st = hasPlace ? v.worker.State : isEdit ? '' : me.state || '';
+  const di = hasPlace ? v.worker.District || '' : isEdit ? '' : me.district || '';
+  keepPlaceSelects($('#wf-State'), $('#wf-District'), st, di);
+  getPlaces().then(states => wirePlaceSelects($('#wf-State'), $('#wf-District'), states, st, di)).catch(e => toast(e.message, true));
   $('#wf-submit').textContent = isEdit ? 'Save changes' : mode === 'link' ? 'Link worker' : 'Save worker';
   showView('add');
 }
@@ -1119,7 +1165,13 @@ async function loadOwners() {
   try { ownersCache = await api('listAdmins'); renderOwners(); } catch (e) { toast(e.message, true); }
 }
 function renderOwners() {
-  $('#owners-body').innerHTML = ownersCache.map((a, i) => `<tr>
+  // State filter: the states that owners use now, plus "Not given" for owners without a state.
+  const sel = $('#owners-state'), cur = sel.value;
+  const used = [...new Set(ownersCache.map(a => a.state).filter(Boolean))].sort();
+  sel.innerHTML = '<option value="">All states</option>' + used.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('') +
+    `<option value="-" ${cur === '-' ? 'selected' : ''}>Not given</option>`;
+  const st = sel.value;
+  $('#owners-body').innerHTML = ownersCache.map((a, i) => [a, i]).filter(([a]) => !st || (st === '-' ? !a.state : a.state === st)).map(([a, i]) => `<tr>
     <td><b>${esc(a.ownerName)}</b>
       <br><span class="small">Mobile: ${a.phone ? esc(a.phone) : '<span class="muted">not given</span>'}</span>
       </td>
@@ -1128,6 +1180,7 @@ function renderOwners() {
         : '<span class="muted small">Not given</span>'}</td>
     <td style="white-space:nowrap">${a.gstin ? '<b class="mono-sm">' + esc(a.gstin) + '</b>' : '<span class="muted small">Not given</span>'}</td>
     <td>${esc(a.factoryName)}<br><span class="small">Type: ${a.factoryType ? esc(a.factoryType) : '<span class="muted">not given</span>'}</span>
+      <br><span class="small">Place: ${a.state ? esc(placeText(a.district, a.state)) : '<span style="color:var(--warn)">not given. Choose it in Edit.</span>'}</span>
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${a.email ? esc(a.email) : '<span class="muted small">No email</span>'}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
@@ -1137,7 +1190,8 @@ function renderOwners() {
   $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
 async function ownerDialog(a) {
-  try { await getTypes(); } catch (e) { toast(e.message, true); return; }
+  let states;
+  try { [, states] = await Promise.all([getTypes(), getPlaces()]); } catch (e) { toast(e.message, true); return; }
   const isNew = !a; a = a || { active: true };
   openDialog({
     title: isNew ? 'Add factory owner' : 'Edit ' + a.ownerName, ok: isNew ? 'Add owner' : 'Save',
@@ -1148,6 +1202,8 @@ async function ownerDialog(a) {
       <div><label>Factory name *</label><input name="factoryName" required value="${esc(a.factoryName)}"></div>
       <div><label>Mobile number</label><input name="phone" inputmode="tel" maxlength="20" value="${esc(a.phone)}"></div>
       <div><label>Factory type</label><select name="factoryType">${typeOptions(a.factoryType)}</select></div>
+      <div><label>State *</label><select name="state" id="owner-state" required></select></div>
+      <div><label>District *</label><select name="district" id="owner-district" required></select></div>
       <div><label>GST number (optional)</label>
         <input name="gstin" id="owner-gstin" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.gstin || '')}" placeholder="15 characters, for example 27AAPFU0939F1ZV">
         <div class="hint small" id="owner-gstin-hint"></div></div>
@@ -1168,6 +1224,7 @@ async function ownerDialog(a) {
       const gst = cleanGst(f.gstin);
       if (gst && !gstinOk(gst)) throw new Error('GST number is not valid. It has 15 characters, for example 27AAPFU0939F1ZV.');
       if (isNew && !f.email.trim() && !(f.userId || '').trim()) throw new Error('Without an email, enter a user ID, so that the owner can log in.');
+      if (!f.state || !f.district) throw new Error('Choose the state and the district of the factory.');
       const res = await api('saveAdmin', { ...f, key: isNew ? '' : a.key, ownerAadhaar: digits(f.ownerAadhaar), gstin: gst });
       ownersCache = res.admins; renderOwners();
       toast(res.unlinked ? `Owner stopped. ${res.unlinked} workers unlinked.` : 'Owner saved.');
@@ -1176,6 +1233,7 @@ async function ownerDialog(a) {
   });
   wireAadhaarInput($('#owner-aadhaar'), $('#owner-aadhaar-hint'));
   wireGstInput($('#owner-gstin'), $('#owner-gstin-hint'));
+  wirePlaceSelects($('#owner-state'), $('#owner-district'), states, a.state || '', a.district || '');
 }
 
 // Permanent delete of a factory owner. The super admin chooses each time what happens to the workers linked now.
@@ -1421,7 +1479,7 @@ function renderApiHelp() {
   const A = (name, payload, text) => ({ name, payload, text });
   const common = [
     A('me', '{}', 'Who you are (role, factory).'),
-    A('searchWorkers', '{"q": "ajay", "filter": "all"}', 'Search by name, mobile, last 4 Aadhaar digits or factory. filter: all, assigned, available. Max 100 rows.'),
+    A('searchWorkers', '{"q": "ajay", "filter": "all"}', 'Search by name, mobile, last 4 Aadhaar digits, factory, district or state. filter: all, assigned, available. Max 100 rows.'),
     A('search', '{"aadhaar": "999900002229"}', 'Find one worker by full Aadhaar number.'),
     A('getWorker', '{"hash": "<hash from searchWorkers>"}', 'Open one worker: details, work history, remarks.'),
     A('addRemark', '{"hash": "...", "text": "Good worker", "rating": "5"}', 'Add a remark (feedback). Rating 1-5 is optional.'),
@@ -1431,7 +1489,7 @@ function renderApiHelp() {
   ];
   const owner = [
     A('addWorker', '{"aadhaar": "999900002229", "consent": "true", "Name": "Ram", "Phone": "9876543210", "startDate": "2026-12-12"}',
-      'Add a new worker, or link a free worker to your factory. Other fields: FatherName, DOB (YYYY-MM-DD), Gender (Male/Female/Other), Address, BankName, AccountHolder, AccountNumber, IFSC, BankAddress.'),
+      'Add a new worker, or link a free worker to your factory. Other fields: FatherName, DOB (YYYY-MM-DD), Gender (Male/Female/Other), Address, BankName, AccountHolder, AccountNumber, IFSC, BankAddress, State and District (from the list file india-districts.json; if you leave them out, the factory\'s state and district are used).'),
     A('updateWorker', '{"hash": "...", "Name": "Ram", "Phone": "9876543210"}', 'Change details of your worker (send all fields).'),
     A('myWorkers', '{}', 'Your workers.'),
     A('unlink', '{"hash": "...", "endDate": "2026-12-12", "reason": "Left the job", "remark": "...", "rating": "4"}', 'Unlink your worker.'),
@@ -1444,8 +1502,8 @@ function renderApiHelp() {
     A('unlink', '{"hash": "...", "reason": "..."}', 'Force unlink a worker.'),
     A('deleteWorker', '{"hash": "..."}', 'Delete a worker permanently.'),
     A('listAdmins', '{}', 'All factory owners with all details.'),
-    A('saveAdmin', '{"email": "a@b.com", "ownerName": "...", "factoryName": "...", "phone": "...", "factoryType": "Textile", "userId": "ram.textiles"}',
-      'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. Other fields: ownerAadhaar, gstin, factoryAddress.'),
+    A('saveAdmin', '{"email": "a@b.com", "ownerName": "...", "factoryName": "...", "phone": "...", "factoryType": "Textile", "state": "Karnataka", "district": "Belagavi", "userId": "ram.textiles"}',
+      'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. state and district are required (names from india-districts.json). Other fields: ownerAadhaar, gstin, factoryAddress.'),
     A('deleteOwner', '{"key": "...", "deleteWorkers": false}', 'Delete an owner permanently (deleteWorkers true = also delete the linked workers).'),
     A('listFactoryTypes / addFactoryType / renameFactoryType / removeFactoryType', '{"name": "...", "oldName": "..."}', 'Manage factory types.'),
     A('createLogin / resetPassword / unlockLogin / forceLogout', '{"kind": "owner", "email": "<owner key>", "userId": "..."}', 'Manage owner password logins.'),
@@ -1583,6 +1641,7 @@ $('#wf-cancel').onclick = () => showView('search');
 $('#mine-filter').oninput = renderMine;
 $('#mine-status').onchange = renderMine;
 $('#owner-new').onclick = () => ownerDialog(null);
+$('#owners-state').onchange = () => renderOwners();
 $('#super-new').onclick = superDialog;
 $('#log-form').onsubmit = loadLog;
 $('#signout').onclick = () => logOut('You are signed out.');
