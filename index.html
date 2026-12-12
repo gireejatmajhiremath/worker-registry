@@ -342,7 +342,7 @@
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
-              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>OWNER_DELETE</option><option>WORKER_DELETE</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
               <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
@@ -783,6 +783,7 @@ function renderWorker(v) {
   if (can.link && me.role !== 'superadmin') actions.push('<button class="btn" data-act="link">Link to my factory</button>');
   if (can.request && me.role !== 'superadmin') actions.push('<button class="btn" data-act="request">Request this worker</button>');
   if (v.myRequest) actions.push('<button class="btn secondary" data-act="cancel">Cancel my request</button>');
+  if (me.role === 'superadmin') actions.push('<button class="btn danger" data-act="delete">Delete worker</button>');
 
   let notices = '';
   if (v.myRequest) notices += `<div class="notice info">You sent a link request on ${fmtDate(v.myRequest.createdAt)}.
@@ -795,7 +796,7 @@ function renderWorker(v) {
     groups[g].map(f => `<div><span>${esc(f.label)}</span><b>${(f.type === 'date' ? fmtDate(w[f.key]) : esc(w[f.key])) || '<span class="muted">-</span>'}</b></div>`).join('') +
     '</div>').join('');
 
-  const endLabel = { UNLINKED: 'Unlinked by owner', TRANSFERRED: 'Transferred', FORCED: 'Unlinked by super admin', OWNER_DEACTIVATED: 'Owner deactivated' };
+  const endLabel = { UNLINKED: 'Unlinked by owner', TRANSFERRED: 'Transferred', FORCED: 'Unlinked by super admin', OWNER_DEACTIVATED: 'Owner deactivated', OWNER_DELETED: 'Owner deleted' };
   const history = v.links.length ? '<ul class="timeline">' + v.links.map(l => `<li class="${l.status === 'ACTIVE' ? 'active' : ''}">
       <b>${esc(l.factoryName)}</b> <span class="muted">· ${esc(l.ownerName)}${l.ownerAadhaarLast4 ? ' · Owner Aadhaar ' + mask(l.ownerAadhaarLast4) : ''}</span><br>
       ${fmtDate(l.startDate)} – ${l.status === 'ACTIVE' ? '<b>now</b>' : fmtDate(l.endDate)}
@@ -864,6 +865,23 @@ function workerAction(act) {
   if (act === 'cancel') return openDialog({
     title: 'Cancel your request?', ok: 'Cancel request', danger: true, body: '<p>The other factory no longer sees your request.</p>',
     onSubmit: async () => { renderWorker(await api('cancelRequest', { requestId: v.myRequest.id })); toast('Request cancelled.'); refreshBell(); },
+  });
+  if (act === 'delete') return openDialog({
+    title: 'Delete ' + w.Name + ' permanently?', ok: 'Delete worker', danger: true,
+    body: `<p class="small" style="color:var(--bad)"><b>This cannot be undone.</b></p>
+      <p class="small">The system removes this worker (Aadhaar ${mask(w.aadhaarLast4)}) from the database: details, work history,
+        remarks, link requests and notifications. ${v.active ? `${esc(v.active.factoryName)} gets a notification.` : ''}
+        The Activity log keeps its lines.</p>
+      <label>Type DELETE to confirm</label><input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false">`,
+    onSubmit: async f => {
+      if (f.confirm.trim() !== 'DELETE') throw new Error('Type DELETE in capital letters to confirm.');
+      await api('deleteWorker', { hash });
+      const row = $(`[data-wl="${CSS.escape(hash)}"]`);
+      if (row) row.closest('tr').remove();
+      $('#worker-view').innerHTML = '';
+      current = null;
+      toast(w.Name + ' deleted.');
+    },
   });
 }
 
@@ -1072,8 +1090,9 @@ function renderOwners() {
       <br><span class="small muted">${esc(a.factoryAddress)}</span></td>
     <td>${a.email ? esc(a.email) : '<span class="muted small">No email</span>'}</td><td>${loginCell(a.login, true)}</td><td>${a.activeWorkers}</td>
     <td>${a.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Stopped</span>'}</td>
-    <td><div class="row-btns"><button class="btn secondary sm" data-owner="${i}">Edit</button><button class="btn secondary sm" data-owner-login="${i}">Login info</button></div></td></tr>`).join('');
+    <td><div class="row-btns"><button class="btn secondary sm" data-owner="${i}">Edit</button><button class="btn secondary sm" data-owner-login="${i}">Login info</button><button class="btn danger sm" data-owner-del="${i}">Delete</button></div></td></tr>`).join('');
   $$('[data-owner]').forEach(b => b.onclick = () => ownerDialog(ownersCache[+b.dataset.owner]));
+  $$('[data-owner-del]').forEach(b => b.onclick = () => deleteOwnerDialog(ownersCache[+b.dataset.ownerDel]));
   $$('[data-owner-login]').forEach(b => b.onclick = () => loginDialog('owner', ownersCache[+b.dataset.ownerLogin]));
 }
 async function ownerDialog(a) {
@@ -1116,6 +1135,30 @@ async function ownerDialog(a) {
   });
   wireAadhaarInput($('#owner-aadhaar'), $('#owner-aadhaar-hint'));
   wireGstInput($('#owner-gstin'), $('#owner-gstin-hint'));
+}
+
+// Permanent delete of a factory owner. The super admin chooses each time what happens to the workers linked now.
+function deleteOwnerDialog(a) {
+  const n = a.activeWorkers;
+  openDialog({
+    title: 'Delete ' + a.ownerName + ' permanently?', ok: 'Delete owner', danger: true,
+    body: `<p class="small" style="color:var(--bad)"><b>This cannot be undone.</b></p>
+      <p class="small">The system removes the owner <b>${esc(a.ownerName)}</b> (${esc(a.factoryName)}) from the database:
+        details, login and notifications. Old work history and remarks in other workers' records stay.</p>
+      ${n ? `<p class="small">${n} worker${n === 1 ? ' is' : 's are'} linked to this factory now. If you do not tick the box,
+          the system unlinks ${n === 1 ? 'this worker' : 'them'} and ${n === 1 ? 'it stays' : 'they stay'} in the database as "Available to link".</p>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" name="deleteWorkers" value="true" style="width:auto">
+          Also delete the ${n} linked worker${n === 1 ? '' : 's'} permanently</label>`
+        : '<p class="small muted">No workers are linked to this factory now.</p>'}
+      <label style="margin-top:10px">Type DELETE to confirm</label><input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false">`,
+    onSubmit: async f => {
+      if (f.confirm.trim() !== 'DELETE') throw new Error('Type DELETE in capital letters to confirm.');
+      const withWorkers = f.deleteWorkers === 'true';
+      const res = await api('deleteOwner', { key: a.key, deleteWorkers: withWorkers });
+      ownersCache = res.admins; renderOwners();
+      toast(a.ownerName + ' deleted.' + (res.workers ? ` ${res.workers} worker${res.workers === 1 ? '' : 's'} ${res.workersDeleted ? 'deleted' : 'unlinked'}.` : ''));
+    },
+  });
 }
 
 /* ---------- Super admins ---------- */
