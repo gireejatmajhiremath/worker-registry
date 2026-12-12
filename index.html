@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Browser protection rules. The sha256 value belongs to the script below: run "python api/build_api.py" after every change. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-D/2cWY7L6j2bmRrTOCvz7RYhOGcSzKkHmayv4C8DPkQ=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sUiSCRzbWk3ihtU0AZSHPmqj/FPGvEEgaFeCJP88TNE=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Worker Registry</title>
 <style>
   :root {
@@ -1327,7 +1327,8 @@ function loginDialog(kind, a) {
         <button type="button" class="btn secondary sm" id="la-reset">Reset password</button>
         ${l.locked ? '<button type="button" class="btn secondary sm" id="la-unlock">Unlock</button>' : ''}
         <button type="button" class="btn secondary sm" id="la-logout">Log out all devices</button>
-      </div>` : `
+      </div>
+      <p class="small muted">Reset password and Log out all devices also stop all API keys of this person.</p>` : `
       <p class="small muted">No password login yet. Enter a user ID to make one. You see a temporary password at once. A user ID cannot change later.</p>
       <div class="row-actions" style="align-items:flex-end">
         <div style="flex:1 1 200px"><label>User ID</label><input id="la-userid" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="4–30: letters, digits . _ -"></div>
