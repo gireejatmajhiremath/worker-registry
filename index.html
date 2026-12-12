@@ -324,7 +324,7 @@
         <div class="worker-head"><h2>Super admins</h2><button class="btn hidden" id="super-new">Add super admin</button></div>
         <p class="muted small">Super admins sign in with Google, or with a user ID and password. They see the same pages as you, but only the super duper admin can add, edit, or remove super admins.</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Mobile</th><th>Google email</th><th>Password login</th><th>Added on</th><th></th></tr></thead>
           <tbody id="supers-body"></tbody>
         </table></div>
         <p id="supers-empty" class="muted hidden">No other super admins yet.</p>
@@ -1168,7 +1168,8 @@ async function loadSupers() {
 let supersCache = [];
 function renderSupers(list) {
   supersCache = list;
-  $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td>
+  $('#supers-body').innerHTML = list.map((a, i) => `<tr><td><b>${esc(a.name)}</b></td>
+    <td style="white-space:nowrap">${a.phone ? esc(a.phone) : `<span class="small" style="color:var(--warn)">Not given${me.isOwner ? '<br>Add it in Manage' : ''}</span>`}</td><td>${esc(a.email)}</td>
     <td>${loginCell(a.login)}</td><td>${fmtDate(a.addedAt)}</td>
     <td>${me.isOwner ? `<button class="btn secondary sm" data-super-login="${i}">Manage</button>` : ''}</td></tr>`).join('');
   $('#supers-empty').classList.toggle('hidden', list.length > 0);
@@ -1226,9 +1227,11 @@ function loginDialog(kind, a) {
   const superPart = manageSuper ? `
       <h4 style="margin:18px 0 6px">Super admin</h4>
       <div class="row-actions" style="align-items:flex-end">
-        <div style="flex:1 1 200px"><label>Name</label><input id="la-name" maxlength="100" value="${esc(a.name)}"></div>
-        <button type="button" class="btn secondary sm" id="la-rename">Save name</button>
+        <div style="flex:1 1 200px"><label>Name *</label><input id="la-name" maxlength="100" value="${esc(a.name)}"></div>
+        <div style="flex:1 1 160px"><label>Mobile number *</label><input id="la-phone" inputmode="numeric" maxlength="16" autocomplete="off" value="${esc(a.phone || '')}" placeholder="10 digits"></div>
+        <button type="button" class="btn secondary sm" id="la-rename">Save</button>
       </div>
+      ${a.phone ? '' : '<p class="small" style="color:var(--warn);margin:4px 0 0">Mobile number is missing. Enter it and click Save.</p>'}
       <div class="row-actions" style="margin-top:12px"><button type="button" class="btn danger sm" id="la-remove">Remove super admin</button></div>` : '';
   openDialog({
     title: (kind === 'super' ? 'Manage ' : 'Password login: ') + name, ok: 'Close',
@@ -1261,9 +1264,12 @@ function loginDialog(kind, a) {
     const r = await api('forceLogout', { kind, email: id }); $('#dlg').close();
     toast(r.loggedOut + ' device(s) logged out.'); reloadLoginList(kind);
   });
+  wireMobileInput($('#la-phone'));
   on('#la-rename', async () => {
-    renderSupers(await api('editSuperAdmin', { email: a.email, name: $('#la-name').value }));
-    $('#dlg').close(); toast('Name saved.');
+    const ph = mobileErr($('#la-phone').value);
+    if (ph) throw new Error(ph);
+    renderSupers(await api('editSuperAdmin', { email: a.email, name: $('#la-name').value, phone: $('#la-phone').value }));
+    $('#dlg').close(); toast('Super admin saved.');
   });
   on('#la-remove', async () => {
     $('#dlg').close();
@@ -1280,17 +1286,36 @@ function superDialog() {
     title: 'Add super admin', ok: 'Add super admin',
     body: `<p class="small muted">This person gets full super admin access. They can sign in with Google (this email), or with a user ID and password.</p>
       <label>Full name *</label><input name="name" required maxlength="100">
+      <label style="margin-top:10px">Mobile number *</label><input name="phone" id="super-phone" required inputmode="numeric" maxlength="16" autocomplete="off" placeholder="10 digits, for example 9876543210">
       <label style="margin-top:10px">Email *</label><input name="email" type="email" required maxlength="200" placeholder="name@gmail.com">
       <label style="margin-top:10px">User ID for password login (optional)</label>
       <input name="userId" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="for example sita.admin">
       <p class="small muted">If you enter a user ID, you see a temporary password after you save.</p>`,
     onSubmit: async f => {
+      const ph = mobileErr(f.phone);
+      if (ph) throw new Error(ph);
       const r = await api('addSuperAdmin', f);
       renderSupers(r.supers);
       toast('Super admin added.');
       if (r.login) setTimeout(() => showTempPassword(r.login, 'Login created for ' + f.name, true), 50);
     },
   });
+  wireMobileInput($('#super-phone'));
+}
+// Mobile number fields: digits only, max 10 (paste "+91 98765 43210" keeps 9876543210).
+function wireMobileInput(el) {
+  if (!el) return;
+  el.addEventListener('input', () => {
+    let d = el.value.replace(/\D/g, '');
+    if (d.length > 10 && d.startsWith('91')) d = d.slice(2);
+    else if (d.length > 10 && d.startsWith('0')) d = d.slice(1);
+    el.value = d.slice(0, 10);
+  });
+}
+function mobileErr(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  if (!d) return 'Mobile number is required.';
+  return /^[6-9]\d{9}$/.test(d) ? '' : 'Enter a valid 10-digit mobile number (it starts with 6, 7, 8 or 9).';
 }
 
 /* ---------- Activity log (super admin) ---------- */
