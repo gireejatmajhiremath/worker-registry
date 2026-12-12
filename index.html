@@ -387,7 +387,8 @@
       <div class="card">
         <h2>Export all data</h2>
         <p class="small">One Excel file with a tab for each part: super admins, factory owners, workers, work history, remarks,
-          link requests, notifications, factory types, API keys and the Activity log.</p>
+          link requests, notifications, factory types, API keys, sessions and the Activity log. It has every field, also the record IDs.
+          Your own API key can get the same data with the action <code>exportAll</code>, or with filters: <code>exportRecords</code> and <code>exportLogs</code>.</p>
         <p class="small" style="color:var(--bad)"><b>The file contains everything without restriction</b>, also the current passwords
           and full owner Aadhaar numbers. Keep it safe. Each export is written to the Activity log.</p>
         <p class="small muted">Worker Aadhaar numbers show only the last 4 digits, because the full number is never stored.</p>
@@ -1486,6 +1487,7 @@ function renderApiHelp() {
     A('editRemark', '{"remarkId": "...", "text": "...", "rating": "4"}', 'Change a remark.'),
     A('deleteRemark', '{"remarkId": "..."}', 'Delete a remark.'),
     A('notifications', '{}', 'Link requests and updates (the bell).'),
+    A('markNotificationsRead', '{}', 'Mark all updates as read.'),
   ];
   const owner = [
     A('addWorker', '{"aadhaar": "999900002229", "consent": "true", "Name": "Ram", "Phone": "9876543210", "startDate": "2026-12-12"}',
@@ -1512,6 +1514,11 @@ function renderApiHelp() {
   ];
   const boss = [
     A('addSuperAdmin / editSuperAdmin / removeSuperAdmin', '{"email": "...", "name": "...", "phone": "9876543210"}', 'Manage super admins.'),
+    A('exportAll', '{}', 'All data of all tabs, also passwords and full owner Aadhaar. Keep the answer and this key safe.'),
+    A('exportRecords', '{"tabs": ["Workers"], "from": "2026-12-01", "to": "2026-12-31", "where": {"State": "Karnataka"}}',
+      'Export records with filters. tabs: Super admins, Factory owners, Workers, Work history, Remarks, Link requests, Notifications, Factory types, API keys, Sessions (empty = all). Filters, all optional: from, to, dateColumn, aadhaar, where (equal, also a list of values), contains (part of the text), q (text in any column). Column names = the headers in the answer.'),
+    A('exportLogs', '{"from": "2026-12-01", "where": {"Action": ["SEARCH", "EXPORT"]}, "contains": {"Email": "gmail"}}',
+      'Export only the Activity log, with the same filters. No limit of 500 lines.'),
   ];
   const list = common.concat(me.role === 'superadmin' ? sup.concat(me.isOwner ? boss : []) : owner);
   const ex = `curl -L -H "Content-Type: text/plain" \\
@@ -1523,7 +1530,7 @@ function renderApiHelp() {
     <pre class="small" style="white-space:pre-wrap;word-break:break-all;background:#f3f4f6;padding:10px;border-radius:8px">${esc(ex)}</pre>
     <p class="small muted">Use <code>curl -L</code> (or follow redirects in your program): Google answers with a redirect.
       All website rules apply (for example the 12-digit Aadhaar check). Every action is written to the Activity log with the start of the key.
-      These actions work only on the website: create or delete keys, change or view passwords, export.
+      These actions work only on the website: create or delete keys, change or view passwords.
       The server handles about 30 requests at the same moment, shared with the website: do not send many requests at once.</p>
     <h4 style="margin:14px 0 6px">Actions you can use</h4>
     <div class="table-wrap"><table><thead><tr><th>Action</th><th>Example payload</th><th>What it does</th></tr></thead><tbody>
