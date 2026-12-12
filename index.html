@@ -209,6 +209,8 @@
     <button data-view="types" class="super-only hidden">Factory types</button>
     <button data-view="log" class="super-only hidden">Activity log</button>
     <button data-view="supers" class="super-only hidden">Super admins</button>
+    <button data-view="api">API keys</button>
+    <button data-view="export" class="boss-only hidden">Export</button>
   </nav>
 
   <main>
@@ -343,13 +345,51 @@
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
               <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>OWNER_DELETE</option><option>WORKER_DELETE</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
-              <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option></select></div>
+              <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option>
+              <option>API_KEY_CREATE</option><option>API_KEY_DELETE</option><option>EXPORT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
         </form>
         <div class="table-wrap"><table>
           <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Worker</th><th>Details</th></tr></thead>
           <tbody id="log-body"></tbody>
         </table></div>
+      </div>
+    </section>
+
+    <!-- API keys (everyone) -->
+    <section id="view-api" class="hidden">
+      <div class="card">
+        <h2>API keys</h2>
+        <p class="muted small">An API key lets another program (for example your billing or HR software) do your tasks without the website.
+          The key works only for you, only until it expires, and only until you delete it. Keep it secret like a password.</p>
+        <form id="key-form" class="filters">
+          <div><label for="key-name">Key name</label><input id="key-name" maxlength="60" required placeholder="for example Billing software"></div>
+          <div style="flex:0 1 180px"><label for="key-days">Valid for</label>
+            <select id="key-days"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option>
+              <option value="90">90 days</option><option value="180">180 days</option><option value="365">1 year</option></select></div>
+          <div style="flex:0 0 auto"><button class="btn" type="submit">Create key</button></div>
+        </form>
+        <p class="small muted" id="key-limit"></p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Key starts with</th><th class="key-person">Person</th><th>Created</th><th>Valid until</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+          <tbody id="keys-body"></tbody>
+        </table></div>
+        <p id="keys-empty" class="muted hidden">No API keys yet.</p>
+      </div>
+      <div class="card" id="api-help"></div>
+    </section>
+
+    <!-- Export (super duper admin only) -->
+    <section id="view-export" class="hidden">
+      <div class="card">
+        <h2>Export all data</h2>
+        <p class="small">One Excel file with a tab for each part: super admins, factory owners, workers, work history, remarks,
+          link requests, notifications, factory types, API keys and the Activity log.</p>
+        <p class="small" style="color:var(--bad)"><b>The file contains everything without restriction</b>, also the current passwords
+          and full owner Aadhaar numbers. Keep it safe. Each export is written to the Activity log.</p>
+        <p class="small muted">Worker Aadhaar numbers show only the last 4 digits, because the full number is never stored.</p>
+        <button class="btn" id="export-btn">Download Excel file</button>
+        <p class="small muted" id="export-info"></p>
       </div>
     </section>
   </main>
@@ -674,6 +714,7 @@ async function enterApp() {
   $('#who').textContent = me.factoryName + (showEmail(me.email) ? ' · ' + me.email : '');
   $$('.super-only').forEach(el => el.classList.toggle('hidden', me.role !== 'superadmin'));
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
+  $$('.boss-only').forEach(el => el.classList.toggle('hidden', !me.isOwner));
   $('#super-new').classList.toggle('hidden', !me.isOwner);
   showView('search');
   refreshBell();
@@ -1318,6 +1359,204 @@ function mobileErr(v) {
   return /^[6-9]\d{9}$/.test(d) ? '' : 'Enter a valid 10-digit mobile number (it starts with 6, 7, 8 or 9).';
 }
 
+
+/* ---------- API keys (everyone manages own keys; super admins also owners' keys; super duper admin all) ---------- */
+let keysCache = [];
+async function loadKeys() {
+  renderApiHelp();
+  try { renderKeys(await api('listApiKeys')); } catch (e) { toast(e.message, true); }
+}
+function renderKeys(list) {
+  keysCache = list;
+  const others = list.some(k => !k.mine);
+  $$('.key-person').forEach(el => el.classList.toggle('hidden', !others));
+  const activeMine = list.filter(k => k.mine && !k.expired).length;
+  $('#key-limit').textContent = `You have ${activeMine} of 5 active keys.` + (others ? ' The list also shows keys of other people that you can delete.' : '');
+  $('#keys-body').innerHTML = list.map((k, i) => `<tr>
+    <td><b>${esc(k.name)}</b></td>
+    <td><span class="mono-sm">${esc(k.prefix)}…</span></td>
+    ${others ? `<td>${k.mine ? '<span class="muted small">You</span>' : esc(k.person)}</td>` : ''}
+    <td style="white-space:nowrap">${fmtDate(k.createdAt)}</td>
+    <td style="white-space:nowrap">${fmtDateTime(k.expiresAt)}</td>
+    <td style="white-space:nowrap">${k.lastUsed ? fmtDateTime(k.lastUsed) : '<span class="muted small">Never</span>'}</td>
+    <td>${k.expired ? '<span class="pill bad">Expired</span>' : '<span class="pill ok">Active</span>'}</td>
+    <td><button class="btn danger sm" data-key-del="${i}">Delete</button></td></tr>`).join('');
+  $('#keys-empty').classList.toggle('hidden', list.length > 0);
+  $$('[data-key-del]').forEach(b => b.onclick = () => deleteKey(keysCache[+b.dataset.keyDel]));
+}
+async function createKey(ev) {
+  ev.preventDefault();
+  const name = $('#key-name').value.trim();
+  if (!name) { toast('Give the key a name.', true); return; }
+  try {
+    const r = await api('createApiKey', { name, days: $('#key-days').value });
+    $('#key-name').value = '';
+    renderKeys(r.keys);
+    openDialog({
+      title: 'Your new API key', ok: 'I copied the key',
+      body: `<p class="small" style="color:var(--bad)"><b>Copy the key now. It shows only this one time.</b> Nobody can see it again, also not the super admin.</p>
+        <div class="kv"><div><span>Key</span><b class="mono-sm" id="new-key" style="word-break:break-all">${esc(r.key)}</b></div>
+          <div><span>Valid until</span><b>${fmtDateTime(r.expiresAt)}</b></div></div>
+        <button type="button" class="btn secondary sm" id="copy-key" style="margin-top:10px">Copy key</button>
+        <p class="small muted">If the key gets lost or seen by others, delete it and create a new one.</p>`,
+      onSubmit: async () => {},
+    });
+    $('#dlg-cancel').classList.add('hidden');
+    $('#dlg').addEventListener('close', () => $('#dlg-cancel').classList.remove('hidden'), { once: true });
+    $('#copy-key').onclick = async () => {
+      try { await navigator.clipboard.writeText(r.key); toast('Key copied.'); } catch (e) { toast('Copy did not work. Select the key and copy it by hand.', true); }
+    };
+  } catch (e) { toast(e.message, true); }
+}
+function deleteKey(k) {
+  openDialog({
+    title: 'Delete API key "' + k.name + '"?', ok: 'Delete key', danger: true,
+    body: `<p>The key <span class="mono-sm">${esc(k.prefix)}…</span>${k.mine ? '' : ' of ' + esc(k.person)} stops working at once.
+      Programs that use it get an error. This cannot be undone.</p>`,
+    onSubmit: async () => { renderKeys(await api('deleteApiKey', { id: k.id })); toast('API key deleted.'); },
+  });
+}
+// Help text: how to call the API, and the actions this person can use.
+function renderApiHelp() {
+  const A = (name, payload, text) => ({ name, payload, text });
+  const common = [
+    A('me', '{}', 'Who you are (role, factory).'),
+    A('searchWorkers', '{"q": "ajay", "filter": "all"}', 'Search by name, mobile, last 4 Aadhaar digits or factory. filter: all, assigned, available. Max 100 rows.'),
+    A('search', '{"aadhaar": "999900002229"}', 'Find one worker by full Aadhaar number.'),
+    A('getWorker', '{"hash": "<hash from searchWorkers>"}', 'Open one worker: details, work history, remarks.'),
+    A('addRemark', '{"hash": "...", "text": "Good worker", "rating": "5"}', 'Add a remark (feedback). Rating 1-5 is optional.'),
+    A('editRemark', '{"remarkId": "...", "text": "...", "rating": "4"}', 'Change a remark.'),
+    A('deleteRemark', '{"remarkId": "..."}', 'Delete a remark.'),
+    A('notifications', '{}', 'Link requests and updates (the bell).'),
+  ];
+  const owner = [
+    A('addWorker', '{"aadhaar": "999900002229", "consent": "true", "Name": "Ram", "Phone": "9876543210", "startDate": "2026-12-12"}',
+      'Add a new worker, or link a free worker to your factory. Other fields: FatherName, DOB (YYYY-MM-DD), Gender (Male/Female/Other), Address, BankName, AccountHolder, AccountNumber, IFSC, BankAddress.'),
+    A('updateWorker', '{"hash": "...", "Name": "Ram", "Phone": "9876543210"}', 'Change details of your worker (send all fields).'),
+    A('myWorkers', '{}', 'Your workers.'),
+    A('unlink', '{"hash": "...", "endDate": "2026-12-12", "reason": "Left the job", "remark": "...", "rating": "4"}', 'Unlink your worker.'),
+    A('requestLink', '{"hash": "...", "message": "..."}', 'Ask the current factory for a worker.'),
+    A('respondRequest', '{"requestId": "...", "decision": "APPROVE", "note": "..."}', 'Approve or reject (REJECT) a request for your worker.'),
+    A('cancelRequest', '{"requestId": "..."}', 'Cancel your request.'),
+  ];
+  const sup = [
+    A('updateWorker', '{"hash": "...", "Name": "Ram"}', 'Change any worker (send all fields).'),
+    A('unlink', '{"hash": "...", "reason": "..."}', 'Force unlink a worker.'),
+    A('deleteWorker', '{"hash": "..."}', 'Delete a worker permanently.'),
+    A('listAdmins', '{}', 'All factory owners with all details.'),
+    A('saveAdmin', '{"email": "a@b.com", "ownerName": "...", "factoryName": "...", "phone": "...", "factoryType": "Textile", "userId": "ram.textiles"}',
+      'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. Other fields: ownerAadhaar, gstin, factoryAddress.'),
+    A('deleteOwner', '{"key": "...", "deleteWorkers": false}', 'Delete an owner permanently (deleteWorkers true = also delete the linked workers).'),
+    A('listFactoryTypes / addFactoryType / renameFactoryType / removeFactoryType', '{"name": "...", "oldName": "..."}', 'Manage factory types.'),
+    A('createLogin / resetPassword / unlockLogin / forceLogout', '{"kind": "owner", "email": "<owner key>", "userId": "..."}', 'Manage owner password logins.'),
+    A('activityLog', '{"aadhaar": "", "action": "SEARCH", "email": ""}', 'Activity log (newest 500).'),
+    A('listSuperAdmins', '{}', 'All super admins.'),
+  ];
+  const boss = [
+    A('addSuperAdmin / editSuperAdmin / removeSuperAdmin', '{"email": "...", "name": "...", "phone": "9876543210"}', 'Manage super admins.'),
+  ];
+  const list = common.concat(me.role === 'superadmin' ? sup.concat(me.isOwner ? boss : []) : owner);
+  const ex = `curl -L -H "Content-Type: text/plain" \\
+  -d '{"action":"searchWorkers","apiKey":"wr_YOUR_KEY","payload":{"q":"ajay","filter":"all"}}' \\
+  "${CONFIG.API_URL}"`;
+  $('#api-help').innerHTML = `<h3>How to use the API</h3>
+    <p class="small">Send an HTTP <b>POST</b> to this address. The body is JSON with <code>action</code>, <code>apiKey</code> and <code>payload</code>.
+      The answer is JSON: <code>{"ok": true, "data": ...}</code> or <code>{"ok": false, "error": "text"}</code>.</p>
+    <pre class="small" style="white-space:pre-wrap;word-break:break-all;background:#f3f4f6;padding:10px;border-radius:8px">${esc(ex)}</pre>
+    <p class="small muted">Use <code>curl -L</code> (or follow redirects in your program): Google answers with a redirect.
+      All website rules apply (for example the 12-digit Aadhaar check). Every action is written to the Activity log with the start of the key.
+      These actions work only on the website: create or delete keys, change or view passwords, export.
+      The server handles about 30 requests at the same moment, shared with the website: do not send many requests at once.</p>
+    <h4 style="margin:14px 0 6px">Actions you can use</h4>
+    <div class="table-wrap"><table><thead><tr><th>Action</th><th>Example payload</th><th>What it does</th></tr></thead><tbody>
+      ${list.map(a => `<tr><td><b class="mono-sm">${esc(a.name)}</b></td><td><code class="small" style="word-break:break-all">${esc(a.payload)}</code></td><td class="small">${esc(a.text)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+/* ---------- Export all data as one Excel file (super duper admin only) ---------- */
+async function exportAll() {
+  try {
+    const r = await api('exportAll');
+    const blob = buildXlsx(r.sheets);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'worker-registry-export-' + todayISO() + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $('#export-info').textContent = 'Exported ' + fmtDateTime(r.exportedAt) + ': ' + r.sheets.map(t => t.name + ' ' + t.rows.length).join(', ') + '.';
+    toast('Excel file downloaded.');
+  } catch (e) { toast(e.message, true); }
+}
+// Small .xlsx writer (no outside library): XML parts packed in a ZIP file without compression.
+function buildXlsx(sheets) {
+  const x = v => String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const files = [];
+  sheets.forEach((t, si) => {
+    const all = [t.headers].concat(t.rows);
+    const widths = t.headers.map((h, c) => Math.min(60, Math.max(8, ...all.slice(0, 500).map(r => String(r[c] == null ? '' : r[c]).length + 2))));
+    const rowsXml = all.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, c) => v === '' || v === null || v === undefined ? '' :
+      `<c r="${col(c)}${ri + 1}" t="inlineStr"${ri === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${x(v)}</t></is></c>`).join('') + '</row>').join('');
+    files.push([`xl/worksheets/sheet${si + 1}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}">` +
+      `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+      `<cols>${widths.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` +
+      `<sheetData>${rowsXml}</sheetData></worksheet>`]);
+  });
+  files.unshift(
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
+      `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+      `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
+      sheets.map((t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + `</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="${RNS}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}" xmlns:r="${RNS}"><sheets>` +
+      sheets.map((t, i) => `<sheet name="${x(t.name.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + `</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      sheets.map((t, i) => `<Relationship Id="rId${i + 1}" Type="${RNS}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+      `<Relationship Id="rId${sheets.length + 1}" Type="${RNS}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS}">` +
+      `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>` +
+      `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
+      `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+      `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+      `<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>` +
+      `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`]);
+  return new Blob([zipStore(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+// ZIP file, "stored" method (no compression), with CRC-32 checks.
+function zipStore(files) {
+  const enc = new TextEncoder();
+  const crcTable = zipStore.t || (zipStore.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const d = new Date(), dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+    dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+  files.forEach(([name, text]) => {
+    const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true);
+    c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), nb);
+    offset += 30 + nb.length + data.length;
+  });
+  const cdSize = central.reduce((n, b) => n + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
+}
+
 /* ---------- Activity log (super admin) ---------- */
 async function loadLog(ev) {
   if (ev) ev.preventDefault();
@@ -1380,7 +1619,10 @@ $$('#tabs button').forEach(b => b.onclick = () => {
   if (v === 'types') loadTypes();
   if (v === 'log') loadLog();
   if (v === 'supers') loadSupers();
+  if (v === 'api') loadKeys();
 });
+$('#key-form').onsubmit = createKey;
+$('#export-btn').onclick = exportAll;
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initGoogle()"></script>
 </body>
