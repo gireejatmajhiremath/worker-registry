@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Browser protection rules. The sha256 value belongs to the script below: run "python api/build_api.py" after every change. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sUiSCRzbWk3ihtU0AZSHPmqj/FPGvEEgaFeCJP88TNE=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hL532m+0/HTf1bORvJeS7p5m1L+tDJ10HzY1R5OmcG8=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Worker Registry</title>
 <style>
   :root {
@@ -726,7 +726,8 @@ async function enterApp() {
   $$('.owner-only').forEach(el => el.classList.toggle('hidden', me.role === 'superadmin'));
   $$('.boss-only').forEach(el => el.classList.toggle('hidden', !me.isOwner));
   $('#super-new').classList.toggle('hidden', !me.isOwner);
-  showView('search');
+  // First page: "Add worker" in the first month of a new factory owner, then "Search". The server decides.
+  if (me.newOwner) openWorkerForm('add', null, ''); else showView('search');
   refreshBell();
   wlFilter = 'all'; $('#search-q').value = ''; clearSearchResults();
   $$('#wl-chips .chip').forEach(x => x.classList.toggle('active', x.dataset.f === 'all'));
