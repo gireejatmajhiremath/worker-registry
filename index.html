@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Browser protection rules. The sha256 value belongs to the script below: run "python api/build_api.py" after every change. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hL532m+0/HTf1bORvJeS7p5m1L+tDJ10HzY1R5OmcG8=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-m1porxNrxYLK5a1oX3MnV05C/pXUQiQ89CVZzH1TToc=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Worker Registry</title>
 <style>
   :root {
@@ -77,8 +77,18 @@
   .chip.active span { color: #e6ecff; }
   .btn:disabled { opacity: .55; cursor: default; }
   .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .search-row { display: flex; gap: 10px; }
+  .search-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .search-row input { flex: 1 1 260px; width: auto; } .search-row select { flex: 0 1 220px; width: auto; }
   .search-row input { font-size: 18px; letter-spacing: .08em; }
+
+  /* Skills: tick boxes in the worker form, small labels everywhere else */
+  .skill-box { display: flex; flex-wrap: wrap; gap: 8px; }
+  .skill-box label { display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 7px 13px; border: 1px solid #c9ced6;
+    border-radius: 20px; font-weight: 400; font-size: 14px; cursor: pointer; }
+  .skill-box label:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
+  .skill-box input { width: auto; margin: 0; }
+  .skill { display: inline-block; padding: 2px 9px; margin: 2px 4px 2px 0; border-radius: 12px; font-size: 12px; font-weight: 600;
+    background: var(--brand-soft); color: var(--brand); white-space: nowrap; }
 
   /* Worker view */
   .pill { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; background: #eef0f3; color: var(--muted); }
@@ -209,6 +219,7 @@
     <button data-view="mine" class="owner-only">My workers</button>
     <button data-view="owners" class="super-only hidden">Factory owners</button>
     <button data-view="types" class="super-only hidden">Factory types</button>
+    <button data-view="skills" class="super-only hidden">Skills</button>
     <button data-view="log" class="super-only hidden">Activity log</button>
     <button data-view="supers" class="super-only hidden">Super admins</button>
     <button data-view="api">API keys</button>
@@ -220,21 +231,22 @@
     <section id="view-search">
       <div class="card">
         <h2>Find a worker</h2>
-        <p class="muted small">Type a name, mobile number, the last 4 Aadhaar digits, a factory name, or a district or state. Or type the full 12-digit Aadhaar number to find one exact worker. Then click Search.</p>
+        <p class="muted small">Type a name, mobile number, the last 4 Aadhaar digits, a factory name, a skill, or a district or state. Or type the full 12-digit Aadhaar number to find one exact worker. To find free workers with a skill, choose <b>Available to link</b> and the skill. Then click Search.</p>
         <div class="chips" id="wl-chips">
           <button type="button" class="chip active" data-f="all">All</button>
           <button type="button" class="chip" data-f="assigned">Assigned to a factory</button>
           <button type="button" class="chip" data-f="available">Available to link</button>
         </div>
         <form id="search-form" class="search-row" autocomplete="off" style="margin-top:10px">
-          <input id="search-q" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name, mobile, last 4 digits, factory, district, or full Aadhaar">
+          <select id="search-skill" aria-label="Skill"><option value="">Any skill</option></select>
+          <input id="search-q" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name, mobile, factory, district or full Aadhaar">
           <button class="btn" type="submit">Search</button>
         </form>
         <div id="search-hint" class="hint small"></div>
         <div id="wl-result" class="hidden" style="margin-top:12px">
           <p id="wl-summary" class="small muted" style="margin:0 0 6px"></p>
           <div class="table-wrap"><table>
-            <thead><tr><th>Worker</th><th>Mobile</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
+            <thead><tr><th>Worker</th><th>Skills</th><th>Mobile</th><th>Aadhaar</th><th>Status</th><th>Factory now</th><th></th></tr></thead>
             <tbody id="wl-body"></tbody>
           </table></div>
         </div>
@@ -257,6 +269,11 @@
             </div>
           </div>
         </fieldset>
+        <fieldset>
+          <legend>Skills *</legend>
+          <p class="muted small" style="margin:0 0 8px" id="wf-skills-sub"></p>
+          <div id="wf-skills" class="skill-box"></div>
+        </fieldset>
         <div id="wf-fields"></div>
         <fieldset id="wf-link-box">
           <legend>Joining</legend>
@@ -266,7 +283,7 @@
               <select id="wf-rating" name="rating"><option value="">No rating</option><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></div>
           </div>
           <div class="field" style="margin-top:12px"><label for="wf-remark">First remark (optional)</label>
-            <textarea id="wf-remark" name="remark" maxlength="1000" placeholder="Skills, behaviour, machine, notes..."></textarea></div>
+            <textarea id="wf-remark" name="remark" maxlength="1000" placeholder="Behaviour, quality of work, notes..."></textarea></div>
           <label class="check" style="margin-top:12px"><input type="checkbox" name="consent" id="wf-consent">
             The worker agrees that their details, work history, and remarks are stored and shown to other registered factories.
             The worker also agrees that the full Aadhaar number is stored. Factories see only its last 4 digits.</label>
@@ -283,12 +300,12 @@
       <div class="card">
         <h2>My workers</h2>
         <div class="filters">
-          <div><label for="mine-filter">Filter by name or last 4 digits</label><input id="mine-filter" placeholder="Type to filter"></div>
+          <div><label for="mine-filter">Filter by name, skill or last 4 digits</label><input id="mine-filter" placeholder="Type to filter"></div>
           <div><label for="mine-status">Show</label>
             <select id="mine-status"><option value="ACTIVE">Current workers</option><option value="ENDED">Past workers</option><option value="">All</option></select></div>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Aadhaar</th><th>Mobile</th><th>Status</th></tr></thead>
+          <thead><tr><th>Name</th><th>Skills in this job</th><th>Aadhaar</th><th>Mobile</th><th>Status</th></tr></thead>
           <tbody id="mine-body"></tbody>
         </table></div>
         <p id="mine-empty" class="muted hidden">No workers yet.</p>
@@ -326,6 +343,23 @@
       </div>
     </section>
 
+    <!-- Skills (super admin) -->
+    <section id="view-skills" class="hidden">
+      <div class="card">
+        <h2>Skills</h2>
+        <p class="muted small">Factory owners choose the skills of a worker from this list, and search with it. Rename also changes the skill of the workers that have it. Remove takes the skill out of the list; workers that already have it keep it.</p>
+        <form id="skill-add" class="row-actions" style="align-items:flex-end;margin-bottom:12px">
+          <div style="flex:1 1 260px"><label for="skill-new">New skill</label><input id="skill-new" maxlength="60" placeholder="for example Laser cutting" required></div>
+          <button class="btn">Add skill</button>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Skill</th><th>Workers with it</th><th></th></tr></thead>
+          <tbody id="skills-body"></tbody>
+        </table></div>
+        <p id="skills-empty" class="muted hidden">No skills yet.</p>
+      </div>
+    </section>
+
     <!-- Super admins (super admin) -->
     <section id="view-supers" class="hidden">
       <div class="card">
@@ -350,7 +384,7 @@
           <div><label for="log-action">Action</label>
             <select id="log-action"><option value="">All</option><option>SEARCH</option><option>ADD</option><option>RELINK</option>
               <option>EDIT</option><option>UNLINK</option><option>FORCE_UNLINK</option><option>REQUEST</option><option>APPROVE</option>
-              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>OWNER_DELETE</option><option>WORKER_DELETE</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
+              <option>REJECT</option><option>REMARK</option><option>OWNER_ADD</option><option>OWNER_EDIT</option><option>OWNER_STOP</option><option>OWNER_DELETE</option><option>WORKER_DELETE</option><option>SUPER_ADD</option><option>SUPER_EDIT</option><option>SUPER_REMOVE</option><option>SKILL_ADD</option><option>SKILL_RENAME</option><option>SKILL_REMOVE</option><option>LOGIN</option><option>LOGIN_FAIL</option><option>LOCKED</option>
               <option>LOGIN_CREATE</option><option>PW_CHANGE</option><option>PW_RESET</option><option>UNLOCK</option><option>FORCE_LOGOUT</option>
               <option>API_KEY_CREATE</option><option>API_KEY_DELETE</option><option>EXPORT</option><option>RATE_LIMIT</option></select></div>
           <div style="flex:0 0 auto"><button class="btn" type="submit">Show</button></div>
@@ -390,7 +424,7 @@
       <div class="card">
         <h2>Export all data</h2>
         <p class="small">One Excel file with a tab for each part: super admins, factory owners, workers, work history, remarks,
-          link requests, notifications, factory types, API keys, sessions and the Activity log. It has every field, also the record IDs.
+          link requests, notifications, factory types, skills, API keys, sessions and the Activity log. It has every field, also the record IDs.
           Your own API key can get the same data with the action <code>exportAll</code>, or with filters: <code>exportRecords</code> and <code>exportLogs</code>.</p>
         <p class="small" style="color:var(--bad)"><b>The file contains everything without restriction</b>, also the current passwords
           and the full Aadhaar numbers of workers, owners and super admins. Keep it safe. Each export is written to the Activity log.</p>
@@ -729,7 +763,7 @@ async function enterApp() {
   // First page: "Add worker" in the first month of a new factory owner, then "Search". The server decides.
   if (me.newOwner) openWorkerForm('add', null, ''); else showView('search');
   refreshBell();
-  wlFilter = 'all'; $('#search-q').value = ''; clearSearchResults();
+  wlFilter = 'all'; $('#search-q').value = ''; fillSkillFilter(); $('#search-skill').value = ''; clearSearchResults();
   $$('#wl-chips .chip').forEach(x => x.classList.toggle('active', x.dataset.f === 'all'));
   clearInterval(bellTimer);
   bellTimer = setInterval(() => { if (!document.hidden) refreshBell(true); }, 120000);
@@ -778,9 +812,10 @@ async function runSearch() {
     if (!aadhaarOk(n)) { $('#search-hint').textContent = '✗ This is not a valid Aadhaar number. Check the digits.'; $('#search-hint').className = 'hint small bad'; return; }
     return searchAadhaar(n);
   }
-  if (!raw && wlFilter === 'all') { $('#search-hint').textContent = 'Type something to search for, or choose Assigned or Available.'; $('#search-hint').className = 'hint small'; return; }
+  const skill = $('#search-skill').value;
+  if (!raw && !skill && wlFilter === 'all') { $('#search-hint').textContent = 'Type something to search for, or choose a skill, Assigned or Available.'; $('#search-hint').className = 'hint small'; return; }
   try {
-    const r = await api('searchWorkers', { q: raw, filter: wlFilter });
+    const r = await api('searchWorkers', { q: raw, filter: wlFilter, skill });
     renderWorkerList(r);
   } catch (e) { toast(e.message, true); }
 }
@@ -791,6 +826,7 @@ function renderWorkerList(r) {
     `${r.total} worker${r.total === 1 ? '' : 's'} found.`;
   $('#wl-body').innerHTML = list.map(w => `<tr>
     <td><b>${esc(w.name)}</b>${w.district ? '<br><span class="small muted">' + esc(placeText(w.district, w.state)) + '</span>' : ''}</td>
+    <td>${skillTags(w.skills)}</td>
     <td style="white-space:nowrap">${w.phone ? esc(w.phone) : '<span class="muted small">Not given</span>'}</td>
     <td style="white-space:nowrap">${mask(w.last4)}</td>
     <td>${w.assigned ? (w.mine ? '<span class="pill ok">Your worker</span>' : '<span class="pill">Assigned</span>') : '<span class="pill ok">Available to link</span>'}</td>
@@ -803,7 +839,7 @@ function renderWorkerList(r) {
 // fromList = true: opened with View in the search results; the results stay.
 async function openWorkerByHash(hash, fromList = false) {
   lastAadhaar = '';
-  if (!fromList) { $('#search-q').value = ''; clearSearchResults(); showView('search'); }
+  if (!fromList) { $('#search-q').value = ''; $('#search-skill').value = ''; clearSearchResults(); showView('search'); }
   try {
     renderWorker(await api('getWorker', { hash }));
     $('#worker-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -840,6 +876,7 @@ function renderWorker(v) {
   let notices = '';
   if (v.myRequest) notices += `<div class="notice info">You sent a link request on ${fmtDate(v.myRequest.createdAt)}.
     ${esc(v.myRequest.toFactory)} has ${daysLeft(v.myRequest.expiresAt)} days to reply. With no reply, it counts as denied.</div>`;
+  if (mineNow && !(a.skills || []).length) notices += '<div class="notice warn">The skills of this worker in your factory are not given yet. Click Edit details and choose them, so that the search can find this worker.</div>';
   if (mineNow && v.pendingCount) notices += `<div class="notice warn">Other factories asked for this worker. Open the bell menu to reply.</div>`;
 
   const groups = {};
@@ -851,7 +888,8 @@ function renderWorker(v) {
   const endLabel = { UNLINKED: 'Unlinked by owner', TRANSFERRED: 'Transferred', FORCED: 'Unlinked by super admin', OWNER_DEACTIVATED: 'Owner deactivated', OWNER_DELETED: 'Owner deleted' };
   const history = v.links.length ? '<ul class="timeline">' + v.links.map(l => `<li class="${l.status === 'ACTIVE' ? 'active' : ''}">
       <b>${esc(l.factoryName)}</b>${l.factoryDistrict ? ' <span class="muted">(' + esc(placeText(l.factoryDistrict, l.factoryState)) + ')</span>' : ''} <span class="muted">· ${esc(l.ownerName)}${l.ownerAadhaarLast4 ? ' · Owner Aadhaar ' + mask(l.ownerAadhaarLast4) : ''}</span><br>
-      ${fmtDate(l.startDate)} – ${l.status === 'ACTIVE' ? '<b>now</b>' : fmtDate(l.endDate)}
+      ${fmtDate(l.startDate)} – ${l.status === 'ACTIVE' ? '<b>now</b>' : fmtDate(l.endDate)}${l.factoryType ? ' <span class="muted">· ' + esc(l.factoryType) + '</span>' : ''}
+      ${l.skills && l.skills.length ? `<div>${skillTags(l.skills)}</div>` : ''}
       ${l.status !== 'ACTIVE' ? `<div class="small muted">${l.endType === 'TRANSFERRED' ? esc(l.endReason || 'Transferred') : esc(endLabel[l.endType] || l.endType) + (l.endReason ? ': ' + esc(l.endReason) : '')}</div>` : ''}
     </li>`).join('') + '</ul>' : '<p class="muted">No work history.</p>';
 
@@ -871,7 +909,8 @@ function renderWorker(v) {
     <div class="card">
       <div class="worker-head"><div><h2 style="margin:0">${esc(w.Name)}</h2>
         <div class="muted small">Aadhaar ${w.aadhaar ? '<b class="mono-sm">' + esc(fmtAadhaar(w.aadhaar)) + '</b>' : mask(w.aadhaarLast4)}</div>
-        ${w.aadhaarStored ? '' : '<div class="small" style="color:var(--warn)">The full Aadhaar number is not stored yet. Search with the 12 digits once, or enter it in Edit.</div>'}</div>${status}</div>
+        ${w.aadhaarStored ? '' : '<div class="small" style="color:var(--warn)">The full Aadhaar number is not stored yet. Search with the 12 digits once, or enter it in Edit.</div>'}
+        <div style="margin-top:6px">${skillTags(w.skills)}</div></div>${status}</div>
       ${notices}
       <div class="row-actions">${actions.join('')}</div>
       ${details}
@@ -987,6 +1026,20 @@ function keepPlaceSelects(stateEl, distEl, state, district) {
 }
 const placeText = (district, state) => [district, state].filter(Boolean).join(', ');
 
+/* ---------- Skills (the list comes with "me", decided 2026-12-13) ---------- */
+const skillTags = list => (list || []).map(x => `<span class="skill">${esc(x)}</span>`).join('') || '<span class="muted small">Not given</span>';
+function fillSkillFilter() {
+  const now = $('#search-skill').value;
+  $('#search-skill').innerHTML = '<option value="">Any skill</option>' + (me.skills || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  $('#search-skill').value = (me.skills || []).includes(now) ? now : '';
+}
+// Tick boxes: all skills of the list, plus chosen ones that are no longer in the list.
+function fillSkillBoxes(chosen) {
+  const names = (me.skills || []).concat(chosen.filter(x => !(me.skills || []).includes(x)));
+  $('#wf-skills').innerHTML = names.map(n => `<label><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}>${esc(n)}</label>`).join('');
+}
+const chosenSkills = () => $$('#wf-skills input:checked').map(x => x.value);
+
 /* ---------- Add / edit worker form ---------- */
 function buildWorkerFields() {
   const groups = {};
@@ -1015,6 +1068,10 @@ function openWorkerForm(mode, v, aadhaar) {
   $('#wf-sub').textContent = isEdit ? 'Aadhaar ' + mask(v.worker.aadhaarLast4).replace(/&[^;]+;/g, '') :
     mode === 'link' ? 'This worker is in the registry. Check the details, then save to link the worker to your factory.' :
     'The worker is linked to your factory after you save.';
+  // Skills of the job now. A super admin who edits a free worker sees all skills of the worker.
+  fillSkillBoxes(isEdit ? (v.active ? v.active.skills : v.worker.skills) || [] : []);
+  $('#wf-skills-sub').textContent = isEdit && !v.active ? 'All skills of this worker.' : 'Choose the work that this worker does in ' +
+    (isEdit && v.active.ownerEmail !== me.email ? v.active.factoryName : 'your factory') + '. Skills from earlier jobs stay on the worker page.';
   $('#wf-aadhaar-box').classList.toggle('hidden', isEdit && v.worker.aadhaarStored);
   $('#wf-link-box').classList.toggle('hidden', isEdit);
   $('#wf-aadhaar').value = aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, '$1 ') : '';
@@ -1033,7 +1090,9 @@ async function submitWorkerForm(ev) {
   ev.preventDefault();
   const f = Object.fromEntries(new FormData($('#worker-form')).entries());
   const btn = $('#wf-submit'); btn.disabled = true;
+  f.skills = chosenSkills();
   try {
+    if (!f.skills.length) throw new Error('Choose at least one skill.');
     if (formMode === 'edit') {
       const full = $('#wf-aadhaar-box').classList.contains('hidden') ? '' : digits(f.aadhaar);
       if (!$('#wf-aadhaar-box').classList.contains('hidden') && !aadhaarOk(full)) throw new Error('Enter the valid 12-digit Aadhaar number of this worker.');
@@ -1059,9 +1118,9 @@ async function loadMine() {
 }
 function renderMine() {
   const q = $('#mine-filter').value.trim().toLowerCase(), st = $('#mine-status').value;
-  const list = minesCache.filter(w => (!st || w.status === st) && (!q || w.name.toLowerCase().includes(q) || w.last4.includes(q)));
+  const list = minesCache.filter(w => (!st || w.status === st) && (!q || w.name.toLowerCase().includes(q) || w.last4.includes(q) || (w.skills || []).join(' ').toLowerCase().includes(q)));
   $('#mine-body').innerHTML = list.map(w => `<tr class="clickable" data-hash="${esc(w.hash)}">
-    <td><b>${esc(w.name)}</b></td><td>${mask(w.last4)}</td><td>${esc(w.phone)}</td>
+    <td><b>${esc(w.name)}</b></td><td>${skillTags(w.skills)}</td><td>${mask(w.last4)}</td><td>${esc(w.phone)}</td>
     <td>${w.status === 'ACTIVE' ? `<span class="pill ok">Since ${fmtDate(w.startDate)}</span>` : `<span class="pill">Left ${fmtDate(w.endDate)}</span>`}</td></tr>`).join('');
   $('#mine-empty').classList.toggle('hidden', list.length > 0);
   $$('#mine-body tr').forEach(tr => tr.onclick = () => openWorkerByHash(tr.dataset.hash));
@@ -1159,6 +1218,40 @@ function renderTypes() {
       title: 'Remove "' + t.name + '"?', ok: 'Remove', danger: true,
       body: `<p>The type is taken out of the dropdown for new and edited owners.${t.owners ? ` The ${t.owners} owner(s) that use it keep it.` : ''} You can add it again later.</p>`,
       onSubmit: async () => { typesCache = await api('removeFactoryType', { name: t.name }); renderTypes(); toast('Factory type removed.'); },
+    });
+  });
+}
+// Skills page (super admin): same work as the factory types.
+let skillsCache = [];
+function setSkillsList(list) {
+  skillsCache = list;
+  me.skills = list.map(t => t.name);
+  fillSkillFilter();
+  renderSkills();
+}
+async function loadSkills() {
+  try { setSkillsList(await api('listSkills')); } catch (e) { toast(e.message, true); }
+}
+function renderSkills() {
+  $('#skills-body').innerHTML = skillsCache.map((t, i) => `<tr><td><b>${esc(t.name)}</b></td><td>${esc(t.workers)}</td>
+    <td><div class="row-btns"><button class="btn secondary sm" data-skill-rename="${i}">Rename</button>
+      <button class="btn secondary sm" data-skill-remove="${i}">Remove</button></div></td></tr>`).join('');
+  $('#skills-empty').classList.toggle('hidden', skillsCache.length > 0);
+  $$('[data-skill-rename]').forEach(b => b.onclick = () => {
+    const t = skillsCache[+b.dataset.skillRename];
+    openDialog({
+      title: 'Rename skill', ok: 'Save',
+      body: `<label>New name</label><input name="name" maxlength="60" required value="${esc(t.name)}">
+        ${t.workers ? `<p class="small muted">${esc(t.workers)} worker(s) have "${esc(t.name)}". They get the new name too.</p>` : ''}`,
+      onSubmit: async f => { setSkillsList(await api('renameSkill', { oldName: t.name, name: f.name })); toast('Skill renamed.'); },
+    });
+  });
+  $$('[data-skill-remove]').forEach(b => b.onclick = () => {
+    const t = skillsCache[+b.dataset.skillRemove];
+    openDialog({
+      title: 'Remove "' + t.name + '"?', ok: 'Remove', danger: true,
+      body: `<p>The skill is taken out of the list for new workers and for the search list.${t.workers ? ` The ${esc(t.workers)} worker(s) that have it keep it.` : ''} You can add it again later.</p>`,
+      onSubmit: async () => { setSkillsList(await api('removeSkill', { name: t.name })); toast('Skill removed.'); },
     });
   });
 }
@@ -1499,8 +1592,8 @@ function deleteKey(k) {
 function renderApiHelp() {
   const A = (name, payload, text) => ({ name, payload, text });
   const common = [
-    A('me', '{}', 'Who you are (role, factory).'),
-    A('searchWorkers', '{"q": "ajay", "filter": "all"}', 'Search by name, mobile, last 4 Aadhaar digits, factory, district or state. filter: all, assigned, available. Max 100 rows.'),
+    A('me', '{}', 'Who you are (role, factory), and the skill list.'),
+    A('searchWorkers', '{"q": "", "filter": "available", "skill": "CNC machine"}', 'Search by name, mobile, last 4 Aadhaar digits, factory, factory type, district, state or skill. filter: all, assigned, available. skill: one exact name from the skill list. Max 100 rows.'),
     A('search', '{"aadhaar": "999900002229"}', 'Find one worker by full Aadhaar number.'),
     A('getWorker', '{"hash": "<hash from searchWorkers>"}', 'Open one worker: details, work history, remarks.'),
     A('addRemark', '{"hash": "...", "text": "Good worker", "rating": "5"}', 'Add a remark (feedback). Rating 1-5 is optional.'),
@@ -1510,9 +1603,9 @@ function renderApiHelp() {
     A('markNotificationsRead', '{}', 'Mark all updates as read.'),
   ];
   const owner = [
-    A('addWorker', '{"aadhaar": "999900002229", "consent": "true", "Name": "Ram", "Phone": "9876543210", "startDate": "2026-12-12"}',
-      'Add a new worker, or link a free worker to your factory. Other fields: FatherName, DOB (YYYY-MM-DD), Gender (Male/Female/Other), Address, BankName, AccountHolder, AccountNumber, IFSC, BankAddress, State and District (from the list file india-districts.json; if you leave them out, the factory\'s state and district are used).'),
-    A('updateWorker', '{"hash": "...", "Name": "Ram", "Phone": "9876543210"}', 'Change details of your worker (send all fields).'),
+    A('addWorker', '{"aadhaar": "999900002229", "consent": "true", "skills": ["CNC machine"], "Name": "Ram", "Phone": "9876543210", "startDate": "2026-12-12"}',
+      'Add a new worker, or link a free worker to your factory. skills is required: names from the skill list (action me). Other fields: FatherName, DOB (YYYY-MM-DD), Gender (Male/Female/Other), Address, BankName, AccountHolder, AccountNumber, IFSC, BankAddress, State and District (from the list file india-districts.json; if you leave them out, the factory\'s state and district are used).'),
+    A('updateWorker', '{"hash": "...", "skills": ["CNC machine", "Welding"], "Name": "Ram", "Phone": "9876543210"}', 'Change details of your worker (send all fields). skills = all skills of the job in your factory.'),
     A('myWorkers', '{}', 'Your workers.'),
     A('unlink', '{"hash": "...", "endDate": "2026-12-12", "reason": "Left the job", "remark": "...", "rating": "4"}', 'Unlink your worker.'),
     A('requestLink', '{"hash": "...", "message": "..."}', 'Ask the current factory for a worker.'),
@@ -1520,7 +1613,7 @@ function renderApiHelp() {
     A('cancelRequest', '{"requestId": "..."}', 'Cancel your request.'),
   ];
   const sup = [
-    A('updateWorker', '{"hash": "...", "Name": "Ram"}', 'Change any worker (send all fields).'),
+    A('updateWorker', '{"hash": "...", "skills": ["CNC machine"], "Name": "Ram"}', 'Change any worker (send all fields).'),
     A('unlink', '{"hash": "...", "reason": "..."}', 'Force unlink a worker.'),
     A('deleteWorker', '{"hash": "..."}', 'Delete a worker permanently.'),
     A('listAdmins', '{}', 'All factory owners with all details.'),
@@ -1528,6 +1621,7 @@ function renderApiHelp() {
       'Add an owner. To edit, send "key" (from listAdmins) and all fields; "active": "false" stops the owner. state and district are required (names from india-districts.json). ownerAadhaar (12 digits) is required if it is not stored yet. Other fields: gstin, factoryAddress. Only the super duper admin\'s key gets passwords and full Aadhaar numbers in the answer.'),
     A('deleteOwner', '{"key": "...", "deleteWorkers": false}', 'Delete an owner permanently (deleteWorkers true = also delete the linked workers).'),
     A('listFactoryTypes / addFactoryType / renameFactoryType / removeFactoryType', '{"name": "...", "oldName": "..."}', 'Manage factory types.'),
+    A('listSkills / addSkill / renameSkill / removeSkill', '{"name": "...", "oldName": "..."}', 'Manage the skill list.'),
     A('createLogin / resetPassword / unlockLogin / forceLogout', '{"kind": "owner", "email": "<owner key>", "userId": "..."}', 'Manage owner password logins.'),
     A('activityLog', '{"aadhaar": "", "action": "SEARCH", "email": ""}', 'Activity log (newest 500).'),
     A('listSuperAdmins', '{}', 'All super admins.'),
@@ -1536,7 +1630,7 @@ function renderApiHelp() {
     A('addSuperAdmin / editSuperAdmin / removeSuperAdmin', '{"email": "...", "name": "...", "phone": "9876543210", "aadhaar": "999900003331"}', 'Manage super admins. The full Aadhaar number is required.'),
     A('exportAll', '{}', 'All data of all tabs, also passwords and all full Aadhaar numbers. Keep the answer and this key safe.'),
     A('exportRecords', '{"tabs": ["Workers"], "from": "2026-12-01", "to": "2026-12-31", "where": {"State": "Karnataka"}}',
-      'Export records with filters. tabs: Super admins, Factory owners, Workers, Work history, Remarks, Link requests, Notifications, Factory types, API keys, Sessions (empty = all). Filters, all optional: from, to, dateColumn, aadhaar, where (equal, also a list of values), contains (part of the text), q (text in any column). Column names = the headers in the answer.'),
+      'Export records with filters. tabs: Super admins, Factory owners, Workers, Work history, Remarks, Link requests, Notifications, Factory types, Skills, API keys, Sessions (empty = all). Filters, all optional: from, to, dateColumn, aadhaar, where (equal, also a list of values), contains (part of the text), q (text in any column). Column names = the headers in the answer.'),
     A('exportLogs', '{"from": "2026-12-01", "where": {"Action": ["SEARCH", "EXPORT"]}, "contains": {"Email": "gmail"}}',
       'Export only the Activity log, with the same filters. No limit of 500 lines.'),
   ];
@@ -1664,6 +1758,7 @@ wireAadhaarInput($('#log-aadhaar'));
 $('#search-form').onsubmit = ev => { ev.preventDefault(); runSearch(); };
 // First change to the box or the filter: old results disappear at once. No search until the Search button.
 $('#search-q').addEventListener('input', clearSearchResults);
+$('#search-skill').addEventListener('change', clearSearchResults);
 $('#worker-form').onsubmit = submitWorkerForm;
 $('#wf-cancel').onclick = () => showView('search');
 $('#mine-filter').oninput = renderMine;
@@ -1697,6 +1792,11 @@ $('#type-add').onsubmit = async e => {
     $('#type-new').value = ''; renderTypes(); toast('Factory type added.');
   } catch (err) { toast(err.message, true); }
 };
+$('#skill-add').onsubmit = async e => {
+  e.preventDefault();
+  try { setSkillsList(await api('addSkill', { name: $('#skill-new').value })); $('#skill-new').value = ''; toast('Skill added.'); }
+  catch (err) { toast(err.message, true); }
+};
 $$('#tabs button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
   if (v === 'add') return openWorkerForm('add', null, '');
@@ -1704,6 +1804,7 @@ $$('#tabs button').forEach(b => b.onclick = () => {
   if (v === 'mine') loadMine();
   if (v === 'owners') loadOwners();
   if (v === 'types') loadTypes();
+  if (v === 'skills') loadSkills();
   if (v === 'log') loadLog();
   if (v === 'supers') loadSupers();
   if (v === 'api') loadKeys();
